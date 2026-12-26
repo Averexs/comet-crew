@@ -26,13 +26,31 @@ Open <http://localhost:8080>. To play with someone in the same house, they open 
 
 ## Run it on a server with Docker
 
-```bash
-git clone https://github.com/Averexs/comet-crew.git
-cd comet-crew
-docker compose up -d --build
+You don't need to clone this repo. Save this as `docker-compose.yml` in an empty folder:
+
+```yaml
+services:
+  comet-crew:
+    image: ghcr.io/averexs/comet-crew:latest
+    container_name: comet-crew
+    restart: unless-stopped
+    ports:
+      - "8090:8080"      # 8090, so it can sit next to Prisma Sky on 8080
+    volumes:
+      - comet-data:/data # each crew's crystals and friends
+volumes:
+  comet-data:
 ```
 
-It runs on port **8090**. Progress is kept in the `comet-data` volume. To update, run `git pull && docker compose up -d --build`.
+Then start it:
+
+```bash
+docker compose up -d
+```
+
+It runs on port **8090**, on regular PCs and on a Raspberry Pi. Progress is kept in the `comet-data` volume. To update, run `docker compose pull && docker compose up -d`.
+
+To build the image yourself from a clone, run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 ### Behind a web address
 

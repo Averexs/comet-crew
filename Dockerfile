@@ -1,13 +1,23 @@
-FROM node:22-alpine
-ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
+# The one dependency is plain JavaScript, so install it once on the build machine for every platform.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN npm ci --omit=dev --no-audit --no-fund
+
+FROM node:22-alpine
+LABEL org.opencontainers.image.title="Comet Crew" \
+      org.opencontainers.image.description="A peaceful multiplayer space exploration game for the browser" \
+      org.opencontainers.image.source="https://github.com/Averexs/comet-crew" \
+      org.opencontainers.image.licenses="MIT"
+ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
 COPY server ./server
 COPY public ./public
 RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME ["/data"]
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD wget -qO- http://127.0.0.1:8080/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD wget -qO- "http://127.0.0.1:$PORT/health" || exit 1
 CMD ["node", "server/index.js"]

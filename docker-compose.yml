@@ -1,8 +1,9 @@
-# Comet Crew. Start it with:  docker compose up -d --build
+# Comet Crew. Pulls the ready-made image, so this file is all you need.
+#   docker compose up -d
 # Then open http://<server-ip>:8090
 services:
   comet-crew:
-    build: .
+    image: ghcr.io/averexs/comet-crew:latest
     container_name: comet-crew
     restart: unless-stopped
     ports:
