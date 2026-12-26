@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comet Crew</title>
+<meta name="claude:search" content="Comet Crew, a peaceful space exploration game for kids in 3D. Fly a rocket plane between eight colorful little planets, land, walk around, greet cartoon creatures and gather star crystals to light a lighthouse in space.">
+<meta name="description" content="Explore a tiny solar system together. A peaceful multiplayer space game that runs in your browser.">
+<meta name="theme-color" content="#0b2733">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/grandstander-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="loading">
+<canvas id="view" aria-label="Comet Crew game view"></canvas>
+
+<div id="hud" hidden>
+  <div id="score">
+    <span class="pic" data-pic="crystal"></span>
+    <div><div id="count" aria-live="polite">0</div><div id="bar"><i></i></div></div>
+  </div>
+  <div id="side">
+    <div class="tools">
+      <button id="bookBtn" title="Friends book (B)" aria-label="Friends book"><span class="pic" data-pic="book"></span></button>
+      <button id="soundBtn" title="Sound on or off" aria-label="Sound"><span class="pic" data-pic="sound"></span></button>
+      <button id="menuBtn" title="Menu (Esc)" aria-label="Menu"><span class="pic" data-pic="menu"></span></button>
+    </div>
+    <div id="crew"></div>
+  </div>
+  <div id="marks"></div>
+  <div id="toast" role="status"></div>
+  <div id="keys"></div>
+  <div id="low">
+    <button id="act" hidden><kbd>E</kbd><span></span></button>
+    <nav id="dock" aria-label="Places to fly to"></nav>
+  </div>
+</div>
+
+<dialog id="book"><h2 tabindex="-1" autofocus>Friends book</h2><p id="bookNote"></p><div id="pals"></div><button class="big" data-close>Keep exploring</button></dialog>
+<dialog id="reset"><h2>Start a new adventure?</h2><p>All the star crystals go back into hiding, and you can make friends all over again. This is for everyone in your crew.</p><div class="row"><button class="big" id="resetYes">Start over</button><button class="plain" data-close>Keep our stars</button></div></dialog>
+
+<main id="menu">
+  <h1>Comet Crew</h1>
+  <form id="start">
+    <fieldset><legend>Pick your color</legend><div id="colors" class="row"></div></fieldset>
+    <fieldset><legend>Your explorer name</legend><div class="row"><output id="name"></output><button type="button" id="shuffle" class="plain">New name</button></div></fieldset>
+    <fieldset><legend>Your crew's secret pictures</legend>
+      <div id="code" class="row"></div>
+      <p class="help">Everyone who picks the same four pictures, in the same order, flies together. <button type="button" id="invite" class="link">Copy invite link</button></p>
+    </fieldset>
+    <button class="big" id="go" type="submit" disabled>Getting ready…</button>
+    <div id="more"><label><input type="checkbox" id="talk"> Read messages out loud</label> <button type="button" id="again" class="link" hidden>Start a new adventure</button></div>
+  </form>
+</main>
+<noscript>Comet Crew needs JavaScript to run.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

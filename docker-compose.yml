@@ -1,0 +1,13 @@
+# Comet Crew. Start it with:  docker compose up -d --build
+# Then open http://<server-ip>:8090
+services:
+  comet-crew:
+    build: .
+    container_name: comet-crew
+    restart: unless-stopped
+    ports:
+      - "8090:8080"      # 8090, so it can sit next to Prisma Sky on 8080
+    volumes:
+      - comet-data:/data # each crew's crystals and friends
+volumes:
+  comet-data:

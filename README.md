@@ -1,0 +1,86 @@
+# Comet Crew
+
+A peaceful space exploration game for the browser that you play together. Fly between eight little worlds, land, walk around, make friends with the animals, and find 60 star crystals to relight the lighthouse in space.
+
+![The start screen](docs/start.jpg)
+
+- **Nobody can lose.** There are no enemies, no damage and no timer. Ships bounce softly off anything they touch.
+- **Play together.** Everyone who picks the same four secret pictures flies in the same crew (up to 8 players). Crystals and animal friends are shared, and the server remembers them.
+- **Safe to put online.** There is no chat and no typing. Names come from a built-in list, and there is no list of crews to browse.
+- **Easy for young players.** Press a number to fly to a world by itself, press E to do the thing on the button, and messages can be read out loud.
+
+| | |
+|---|---|
+| ![Meeting a Hopplet on Clover](docs/clover.jpg) | ![Two explorers on Button](docs/crew.jpg) |
+
+## Try it on your computer
+
+You need [Node.js](https://nodejs.org) 18 or newer.
+
+```bash
+npm install
+npm start
+```
+
+Open <http://localhost:8080>. To play with someone in the same house, they open `http://<your-computer's-ip>:8080` and pick the same four pictures.
+
+## Run it on a server with Docker
+
+```bash
+git clone https://github.com/Averexs/comet-crew.git
+cd comet-crew
+docker compose up -d --build
+```
+
+It runs on port **8090**. Progress is kept in the `comet-data` volume. To update, run `git pull && docker compose up -d --build`.
+
+### Behind a web address
+
+The game uses a WebSocket at `ws` next to the page, so the proxy has to pass WebSockets through. Caddy, Traefik and Cloudflare Tunnel do this on their own. In Nginx Proxy Manager, turn on **Websockets Support**. For plain nginx:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8090;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 1h;
+}
+```
+
+It also works in a subfolder such as `example.com/comet/` if the proxy strips the folder name.
+
+## Controls
+
+| Key | In the ship | On foot |
+|---|---|---|
+| Mouse | Steer | Hold the button to walk, and steer |
+| W, or hold the mouse button | Go | Walk |
+| A / D | Turn | Turn |
+| Arrow keys | Steer | Walk and turn |
+| S | Back up | Walk backward |
+| Space | Go super fast | Jump, hold to fly with the jetpack |
+| Shift | | Run |
+| E | Land, say hi, ring the bell | Say hi, fly, call your ship |
+| 1 to 9 | Fly to a place by itself | Take off and fly there |
+| Q / F | Wave / fireworks | Wave / fireworks |
+| B, H, Esc | Friends book, show the keys, menu | Same |
+
+Click a friend's name at the top right to fly to them.
+
+## Settings for the server
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | `8080` | Port to listen on |
+| `DATA_DIR` | `./data` | Where `crews.json` is saved |
+
+## How it's built
+
+- `public/` is the whole game: plain JavaScript modules and [three.js](https://threejs.org), with no build step. Planets, plants, animals, ships, music and sound effects are all made by code, so there are no model or audio files.
+- `public/js/world.js` is the map: worlds, animals, names and colors. The server uses it too.
+- `public/js/planets.js` shapes the worlds and holds the ground, water and sky shaders. `materials.js` and `models.js` hold the rest of the shaders and models.
+- `server/index.js` serves the files, passes messages between players and saves progress.
+- `npm test` tests the server. `npm run vendor` rebuilds the bundled three.js after an upgrade. `npm run solo` packs a one-player version into a single HTML file.
+
+The font is [Grandstander](https://github.com/tyfromtheinternet/Grandstander) (SIL Open Font License).

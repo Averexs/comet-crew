@@ -1,0 +1,177 @@
+// Comet Crew server: serves the game's files and passes messages between players.
+import http from 'node:http';
+import { createHash } from 'node:crypto';
+import { createReadStream, promises as fsp, statSync, mkdirSync, readFileSync } from 'node:fs';
+import { createGzip } from 'node:zlib';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { CRYSTALS, FRIENDS, NAME_A, NAME_B, COLORS, PICTURES, MAX_CREW } from '../public/js/world.js';
+
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+const STATE_LEN = 18;
+const isInt = (v, n) => Number.isInteger(v) && v >= 0 && v < n;
+
+export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {}) {
+  mkdirSync(dataDir, { recursive: true });
+  const file = path.join(dataDir, 'crews.json');
+
+  // ---- crews ----
+  const crews = new Map(); // code -> { crystals:Set, friends:Set, epoch, seen, players:Map }
+  const makeCrew = (d = {}) => ({
+    crystals: new Set((d.crystals || []).filter((i) => isInt(i, CRYSTALS))),
+    friends: new Set((d.friends || []).filter((i) => isInt(i, FRIENDS.length))),
+    epoch: d.epoch || 1, seen: d.seen || Date.now(), players: new Map(),
+  });
+  try {
+    for (const [code, d] of Object.entries(JSON.parse(readFileSync(file, 'utf8')))) crews.set(code, makeCrew(d));
+  } catch (e) {
+    if (e.code !== 'ENOENT') { // keep a damaged save for a person to look at, and start fresh
+      console.error('Could not read saved crews:', e.message);
+      fsp.rename(file, file + '.damaged-' + Date.now()).catch(() => {});
+    }
+  }
+  let saveTimer = null, saving = Promise.resolve();
+  const writeNow = () => {
+    clearTimeout(saveTimer); saveTimer = null;
+    const out = {};
+    for (const [code, c] of crews) if (c.crystals.size || c.friends.size || c.epoch > 1)
+      out[code] = { crystals: [...c.crystals], friends: [...c.friends], epoch: c.epoch, seen: c.seen };
+    saving = saving.then(async () => {
+      await fsp.writeFile(file + '.tmp', JSON.stringify(out));
+      await fsp.rename(file + '.tmp', file);
+    }).catch((e) => console.error('Could not save crews:', e.message));
+    return saving;
+  };
+  const save = () => { if (!saveTimer) saveTimer = setTimeout(writeNow, 1500); };
+
+  // ---- files ----
+  const server = http.createServer((req, res) => {
+    let p;
+    try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
+    if (p === '/health') {
+      let players = 0; for (const c of crews.values()) players += c.players.size;
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, players }));
+      return;
+    }
+    if (p.endsWith('/')) p += 'index.html';
+    const full = path.join(PUBLIC, path.normalize(p));
+    let st;
+    try { if (!full.startsWith(PUBLIC + path.sep)) throw 0; st = statSync(full); if (!st.isFile()) throw 0; } catch {
+      res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found'); return;
+    }
+    const ext = path.extname(full);
+    const etag = '"' + createHash('sha1').update(st.size + '-' + st.mtimeMs).digest('hex').slice(0, 16) + '"';
+    const head = { 'content-type': TYPES[ext] || 'application/octet-stream', etag, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', vary: 'accept-encoding' };
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, head).end(); return; }
+    const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && /\.(js|css|html|svg)$/.test(ext);
+    if (gz) head['content-encoding'] = 'gzip'; else head['content-length'] = st.size;
+    res.writeHead(200, head);
+    if (req.method === 'HEAD') { res.end(); return; }
+    const src = createReadStream(full).on('error', () => res.destroy());
+    if (gz) src.pipe(createGzip()).pipe(res); else src.pipe(res);
+  });
+
+  // ---- players ----
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+  server.on('upgrade', (req, sock, head) => {
+    sock.on('error', () => {});
+    if (!/\/ws$/.test(req.url.split('?')[0]) || wss.clients.size >= 300) { sock.destroy(); return; }
+    wss.handleUpgrade(req, sock, head, (ws) => connect(ws));
+  });
+  const send = (ws, m) => { if (ws.readyState === 1 && ws.bufferedAmount < 262144) ws.send(typeof m === 'string' ? m : JSON.stringify(m)); };
+  const cast = (crew, m, not) => { const s = JSON.stringify(m); for (const p of crew.players.values()) if (p !== not) send(p.ws, s); };
+  let nextId = 1;
+
+  function connect(ws) {
+    let me = null, crew = null, budget = { move: 60, other: 80 }, last = Date.now();
+    ws.alive = true;
+    ws.on('pong', () => { ws.alive = true; });
+    ws.on('error', () => {});
+    const joinBy = setTimeout(() => { if (!me) ws.close(); }, 10000);
+    ws.on('message', (raw) => {
+      const now = Date.now(), gap = now - last; last = now;
+      // movement and everything else have separate limits, so a burst of movement can never drop a found crystal
+      budget.move = Math.min(60, budget.move + gap * 0.04); budget.other = Math.min(80, budget.other + gap * 0.02);
+      let m; try { m = JSON.parse(raw); } catch { return; }
+      if (!m || typeof m !== 'object') return;
+      if (--budget[m.t === 's' ? 'move' : 'other'] < 0) { budget[m.t === 's' ? 'move' : 'other'] = 0; return; }
+      if (!me) {
+        if (m.t !== 'join' || typeof m.crew !== 'string' || !new RegExp(`^[0-${PICTURES.length - 1}]{4}$`).test(m.crew)) return;
+        let c = crews.get(m.crew);
+        if (!c) crews.set(m.crew, c = makeCrew());
+        if (c.players.size >= MAX_CREW) { send(ws, { t: 'full' }); ws.close(); return; }
+        clearTimeout(joinBy);
+        crew = c; crew.seen = now;
+        me = { id: nextId++, ws, a: isInt(m.a, NAME_A.length) ? m.a : 0, b: isInt(m.b, NAME_B.length) ? m.b : 0, c: isInt(m.c, COLORS.length) ? m.c : 0, s: null };
+        // someone reconnecting brings back anything they found while the connection was down
+        if (m.epoch === crew.epoch) {
+          for (const i of Array.isArray(m.crystals) ? m.crystals : []) if (isInt(i, CRYSTALS) && !crew.crystals.has(i)) { crew.crystals.add(i); cast(crew, { t: 'got', i, by: me.id }); save(); }
+          for (const i of Array.isArray(m.friends) ? m.friends : []) if (isInt(i, FRIENDS.length) && !crew.friends.has(i)) { crew.friends.add(i); cast(crew, { t: 'pal', i, by: me.id }); save(); }
+        }
+        const pub = (p) => ({ id: p.id, a: p.a, b: p.b, c: p.c });
+        send(ws, { t: 'hi', id: me.id, epoch: crew.epoch, now, crystals: [...crew.crystals], friends: [...crew.friends], players: [...crew.players.values()].map(pub) });
+        cast(crew, { t: 'in', p: pub(me) });
+        crew.players.set(me.id, me);
+        return;
+      }
+      if (m.t === 's') {
+        if (Array.isArray(m.s) && m.s.length === STATE_LEN && m.s.every((v) => Number.isFinite(v) && Math.abs(v) < 20000)) me.s = m.s;
+      } else if (m.t === 'get') {
+        if (isInt(m.i, CRYSTALS) && !crew.crystals.has(m.i)) { crew.crystals.add(m.i); cast(crew, { t: 'got', i: m.i, by: me.id }); save(); }
+      } else if (m.t === 'pal') {
+        if (isInt(m.i, FRIENDS.length) && !crew.friends.has(m.i)) { crew.friends.add(m.i); cast(crew, { t: 'pal', i: m.i, by: me.id }); save(); }
+      } else if (m.t === 'do') {
+        if (m.k === 'wave' || m.k === 'fire') cast(crew, { t: 'do', k: m.k, by: me.id }, me);
+      } else if (m.t === 'new') {
+        crew.crystals.clear(); crew.friends.clear(); crew.epoch++;
+        cast(crew, { t: 'fresh', epoch: crew.epoch, by: me.id }); save();
+      }
+    });
+    ws.on('close', () => {
+      clearTimeout(joinBy);
+      if (!me) return;
+      crew.players.delete(me.id); crew.seen = Date.now();
+      cast(crew, { t: 'out', id: me.id });
+    });
+  }
+
+  const tick = setInterval(() => {
+    const now = Date.now();
+    for (const c of crews.values()) {
+      if (c.players.size < 2) continue;
+      const l = [];
+      for (const p of c.players.values()) if (p.s) { l.push([p.id, ...p.s]); p.s = null; }
+      if (l.length) cast(c, { t: 's', now, l });
+    }
+  }, tickMs);
+  const beat = setInterval(() => {
+    for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); }
+    const old = Date.now() - 400 * 864e5; // forget crews nobody has used for over a year
+    for (const [code, c] of crews) if (!c.players.size && (c.seen < old || (!c.crystals.size && !c.friends.size && c.epoch === 1))) crews.delete(code);
+  }, 25000);
+
+  return new Promise((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(port, () => resolve({
+      port: server.address().port,
+      async close() {
+        clearInterval(tick); clearInterval(beat);
+        for (const ws of wss.clients) ws.terminate();
+        server.closeAllConnections?.();
+        await new Promise((r) => server.close(r));
+        await writeNow();
+      },
+    }));
+  });
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  const s = await startServer({ port: Number(process.env.PORT) || 8080, dataDir: process.env.DATA_DIR || './data' });
+  console.log(`Comet Crew is running: http://localhost:${s.port}`);
+  let closing = false;
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, async () => { if (closing) return; closing = true; await s.close(); process.exit(0); });
+}

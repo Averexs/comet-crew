@@ -1,0 +1,211 @@
+import * as T from '../vendor/three.js';
+import { solid, glass, flameMat, paint, merge, ball, rod, time, WORLD_VERT, GLSL_NOISE } from './materials.js';
+import { STATION, BELT, BELT_N, SUN_R } from './world.js';
+import { rng } from './noise.js';
+
+const V = (x, y, z) => new T.Vector3(x, y, z);
+const mesh = (list, o = {}) => { const m = new T.Mesh(Array.isArray(list) ? merge(list) : list, solid); m.castShadow = o.cast !== false; m.receiveShadow = !!o.recv; return m; };
+const INK = '#24404f', PEARL = '#f4f7ee', GOLD = '#ffc145';
+
+// ---- the player's ship: a chubby rocket plane, nose toward -Z ----
+export class Ship {
+  constructor(color) {
+    const g = this.root = new T.Group(), body = [], dark = new T.Color(color).multiplyScalar(0.7);
+    const prof = [[0, 3.6], [0.35, 3.45], [0.8, 2.9], [1.2, 2], [1.42, 0.8], [1.45, -0.4], [1.25, -1.6], [0.95, -2.4], [0.8, -2.5], [0, -2.5]].map(([x, y]) => new T.Vector2(x, y)).reverse();
+    const lathe = (from, to, c, grow = 1) => { const pts = []; for (let i = 0; i <= 14; i++) { const y = from + (to - from) * (i / 14); let k = 1; while (k < prof.length - 1 && prof[k].y < y) k++; const a = prof[k - 1], b = prof[k], t = b.y === a.y ? 1 : Math.min(1, Math.max(0, (y - a.y) / (b.y - a.y))); pts.push(new T.Vector2((a.x + (b.x - a.x) * t) * grow, y)); } return paint(new T.LatheGeometry(pts, 28).rotateX(-Math.PI / 2), c); };
+    body.push(ball(0.97, 0, 0, 2.3, dark, { s: [1, 1, 0.5] }), rod(0.5, 0.62, 0.3, 0, 0, 2.75, INK, { rot: [Math.PI / 2, 0, 0], seg: 18 }), lathe(-2.5, 3.6, color), lathe(2.35, 3.62, PEARL, 1.02), lathe(-1.75, -1.25, PEARL, 1.03));
+    for (const s of [-1, 1]) {
+      const w = new T.Shape(); w.moveTo(0, 1.2); w.quadraticCurveTo(2.4, 0.4, 2.7, -1.1); w.quadraticCurveTo(2.75, -1.7, 2.1, -1.7); w.lineTo(0, -1.5);
+      const wing = new T.ExtrudeGeometry(w, { depth: 0.16, bevelEnabled: true, bevelSize: 0.1, bevelThickness: 0.1, bevelSegments: 3, curveSegments: 10 });
+      wing.rotateX(-Math.PI / 2); if (s < 0) { wing.scale(-1, 1, 1); const ix = wing.attributes.position; for (let i = 0; i < ix.count; i += 3) for (const at of [wing.attributes.position, wing.attributes.normal]) { const a = [at.getX(i), at.getY(i), at.getZ(i)]; at.setXYZ(i, at.getX(i + 1), at.getY(i + 1), at.getZ(i + 1)); at.setXYZ(i + 1, ...a); } }
+      body.push(paint(wing.translate(s * 0.9, -0.35, 0), PEARL), ball(0.3, s * 3.45, -0.25, 1.3, s < 0 ? '#ff6b57' : '#6fe0b5', { glow: 1.6, seg: 12 }));
+      body.push(rod(0.5, 0.62, 1.7, s * 1.55, -0.1, 1.5, dark, { rot: [Math.PI / 2, 0, 0], seg: 16 }), rod(0.52, 0.52, 0.22, s * 1.55, -0.1, 2.35, INK, { rot: [Math.PI / 2, 0, 0], seg: 16 }), ball(0.5, s * 1.55, -0.1, 0.7, dark, { seg: 14 }));
+      body.push(rod(0.07, 0.07, 1.1, s * 0.85, -1.55, 0.6, INK, { seg: 8 }), ball(0.26, s * 0.85, -2.05, 0.6, INK, { s: [1, 0.5, 1.2], seg: 10 }));
+    }
+    body.push(rod(0.07, 0.07, 1.1, 0, -1.5, -1.6, INK, { seg: 8 }), ball(0.26, 0, -2.05, -1.6, INK, { s: [1, 0.5, 1.2], seg: 10 }));
+    const fin = new T.ExtrudeGeometry(new T.Shape([[0, 0], [1.5, 0], [1.75, 1.7], [1.05, 1.7]].map(([x, y]) => new T.Vector2(x, y))), { depth: 0.14, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2 });
+    body.push(paint(fin.rotateY(-Math.PI / 2).translate(0.07, 1, 0.8), PEARL));
+    // star badge on the nose
+    const star = starGeo(0.42, 0.2, 0.06); body.push(paint(star.rotateX(-1.18).translate(0, 1.23, -1.95), GOLD, 0.25));
+    this.body = mesh(body); g.add(this.body);
+    const dome = new T.Mesh(new T.SphereGeometry(0.98, 24, 16).scale(0.92, 0.85, 1.35).translate(0, 0.98, -0.25), glass); dome.castShadow = true; g.add(dome);
+    this.pilot = mesh([ball(0.42, 0, 1.2, -0.25, PEARL, { seg: 12 })], { cast: false });
+    this.flames = [-1.55, 1.55].map((x) => { const m = new T.Mesh(new T.ConeGeometry(0.44, 3.4, 14, 6, true).rotateX(Math.PI / 2).translate(0, 0, 1.7), flameMat()); m.position.set(x, -0.1, 2.4); g.add(m); return m; });
+  }
+  power(v, rainbow) { for (const f of this.flames) { f.material.uniforms.uPow.value = v; f.material.uniforms.uHue.value = rainbow ? 1 : 0; f.visible = v > 0.01; } }
+}
+
+// ---- astronaut, about 2.2 units tall, feet at the origin, facing -Z ----
+export class Astronaut {
+  constructor(color) {
+    const g = this.root = new T.Group();
+    const body = this.body = new T.Group(); g.add(body);
+    body.add(mesh([
+      paint(new T.CapsuleGeometry(0.4, 0.42, 6, 16).translate(0, 0.98, 0), color), rod(0.42, 0.42, 0.1, 0, 0.78, 0, PEARL, { seg: 18 }),
+      paint(new T.CapsuleGeometry(0.3, 0.38, 5, 12).scale(1.15, 1, 0.7).translate(0, 1.05, 0.42), PEARL), rod(0.03, 0.03, 0.6, 0.24, 1.75, 0.5, INK, { seg: 6 }), ball(0.09, 0.24, 2.1, 0.5, GOLD, { glow: 1.4, seg: 8 }),
+      rod(0.36, 0.36, 0.1, 0, 1.42, 0, GOLD, { seg: 18 }), ball(0.54, 0, 1.84, 0, PEARL, { seg: 24 }), paint(starGeo(0.14, 0.07, 0.05).rotateY(Math.PI).translate(0, 1.08, -0.4), GOLD, 0.3),
+    ]));
+    const visor = new T.Mesh(new T.SphereGeometry(0.47, 22, 16).scale(0.92, 0.72, 0.7).translate(0, 1.86, -0.27), glass); body.add(visor);
+    const limb = (x, y, geo) => { const p = new T.Group(); p.position.set(x, y, 0); p.add(mesh(geo)); body.add(p); return p; };
+    this.arms = [-1, 1].map((s) => limb(s * 0.45, 1.25, [paint(new T.CapsuleGeometry(0.145, 0.34, 4, 10).translate(s * 0.05, -0.24, 0), color), ball(0.17, s * 0.06, -0.55, 0, PEARL, { seg: 10 })]));
+    this.legs = [-1, 1].map((s) => limb(s * 0.2, 0.62, [paint(new T.CapsuleGeometry(0.17, 0.2, 4, 10).translate(0, -0.2, 0), color), ball(0.21, 0, -0.48, -0.05, INK, { s: [1, 0.65, 1.3], seg: 10 })]));
+    this.jet = new T.Mesh(new T.ConeGeometry(0.22, 1.2, 10, 4, true).rotateX(Math.PI / 2).translate(0, 0, 0.6), flameMat()); this.jet.rotation.x = Math.PI / 2; this.jet.position.set(0, 0.75, 0.5); body.add(this.jet);
+    this.phase = 0; this.waveT = 0;
+  }
+  animate(dt, speed, air, jet) {
+    this.phase += dt * (3 + speed * 0.72) * (speed > 0.3 ? 1 : 0);
+    const a = Math.min(1, speed / 9) * 0.95, s = Math.sin(this.phase) * a; this.waveT = Math.max(0, this.waveT - dt);
+    const k = Math.min(1, dt * 14), to = (o, v) => { o.rotation.x += (v - o.rotation.x) * k; };
+    to(this.legs[0], air ? 0.4 : s); to(this.legs[1], air ? -0.35 : -s); to(this.arms[0], air ? -0.6 : -s * 0.8); to(this.arms[1], air ? -0.6 : s * 0.8);
+    const wv = this.waveT > 0 ? 2.5 + Math.sin(time.value * 13) * 0.4 : air ? 0.7 : 0.12;
+    this.arms[1].rotation.z += (wv - this.arms[1].rotation.z) * k; this.arms[0].rotation.z += (-(air ? 0.7 : 0.12) - this.arms[0].rotation.z) * k;
+    this.body.position.y = Math.abs(Math.sin(this.phase)) * 0.09 * a + (speed < 0.3 ? Math.sin(time.value * 2.2) * 0.015 : 0);
+    this.body.rotation.x += (-a * 0.14 - this.body.rotation.x) * k;
+    this.jet.material.uniforms.uPow.value = jet ? 1 : 0; this.jet.visible = jet;
+  }
+}
+
+export function starGeo(R, r, depth, bevel = 0.05) {
+  const s = new T.Shape(); for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.28318 + Math.PI / 2, q = i % 2 ? r : R; s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * q, Math.sin(a) * q); } s.closePath();
+  const g = new T.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3 }); g.translate(0, 0, -depth / 2); return g;
+}
+
+// ---- the lighthouse in space ----
+export class Lighthouse {
+  constructor() {
+    const g = this.root = new T.Group(); g.position.set(...STATION.pos);
+    const parts = []; // tower: red and white stripes
+    const rad = (y) => 8.5 - (y + 22) * 0.085;
+    for (let i = 0; i < 7; i++) { const y0 = -22 + i * 6; parts.push(paint(new T.CylinderGeometry(rad(y0 + 6), rad(y0), 6, 40).translate(0, y0 + 3, 0), i % 2 ? '#f4f7ee' : '#e9533f')); }
+    parts.push(paint(new T.SphereGeometry(8.6, 36, 14, 0, 6.3, Math.PI / 2, Math.PI / 2).scale(1, 1.3, 1).translate(0, -22, 0), INK), rod(1.2, 2.6, 6, 0, -35, 0, '#6fe0b5', { glow: 0.9 }));
+    parts.push(rod(8, 6, 1.6, 0, 20.6, 0, INK, { seg: 36 }), paint(new T.TorusGeometry(7.6, 0.25, 8, 40).rotateX(1.571).translate(0, 23, 0), PEARL));
+    for (let i = 0; i < 14; i++) { const a = i * 0.4488; parts.push(rod(0.13, 0.13, 2, Math.cos(a) * 7.6, 22, Math.sin(a) * 7.6, PEARL, { seg: 6 })); }
+    for (let i = 0; i < 6; i++) { const a = i * 1.0472; parts.push(rod(0.25, 0.25, 7, Math.cos(a) * 4.6, 25, Math.sin(a) * 4.6, INK, { seg: 6 })); }
+    parts.push(paint(new T.ConeGeometry(6.6, 6, 36).translate(0, 31.4, 0), '#e9533f'), ball(1, 0, 35, 0, GOLD, { glow: 0.8 }));
+    for (let i = 0; i < 9; i++) { const a = i * 2.2, y = -17 + i * 4; parts.push(ball(1.05, Math.cos(a) * (rad(y) - 0.2), y, Math.sin(a) * (rad(y) - 0.2), '#ffd98a', { glow: 1, seg: 12 })); }
+    g.add(mesh(parts, { cast: false }));
+    // crystal ring: four quarters, one lights up at every milestone
+    this.ring = new T.Group(); this.ring.position.y = -6; g.add(this.ring);
+    this.quarters = [0, 1, 2, 3].map((i) => {
+      const a = [], b = []; a.push(paint(new T.TorusGeometry(26, 1.9, 14, 26, 1.42).rotateX(1.571).rotateY(-i * 1.5708), PEARL));
+      for (let k = 0; k < 5; k++) { const t = -i * 1.5708 - 0.18 - k * 0.265; b.push(paint(starGeo(1.7, 0.85, 0.7, 0.15).rotateX(-1.571).translate(Math.cos(t) * 26, 2, -Math.sin(t) * 26 * -1), '#ffc145', 1.5)); }
+      const spoke = rod(0.6, 0.6, 19, 0, 0, 0, INK, { rot: [0, 0, 1.571] }); spoke.translate(16.5, 0, 0).rotateY(-i * 1.5708); a.push(spoke);
+      this.ring.add(mesh(a, { cast: false })); const m = mesh(b, { cast: false }); this.ring.add(m); m.material = solid; return m;
+    });
+    this.lamp = new T.Mesh(new T.SphereGeometry(3, 24, 16), new T.MeshBasicMaterial({ color: '#5d7078' })); this.lamp.position.y = 25; g.add(this.lamp);
+    this.beams = new T.Group(); this.beams.position.y = 25; g.add(this.beams);
+    this.beamMat = new T.ShaderMaterial({ uniforms: { uTime: time, uPow: { value: 0 }, uHue: { value: 0 } }, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
+      vertexShader: 'varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ vU=uv; vec4 v=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=normalize(-v.xyz); gl_Position=projectionMatrix*v; }',
+      fragmentShader: `uniform float uPow,uHue,uTime; varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ float e=pow(abs(dot(normalize(vN),vV)),1.6); float a=e*pow(clamp(vU.y,0.,1.),1.8)*uPow*.9; vec3 c=mix(vec3(1.,.85,.5),.55+.45*cos(6.283*(vec3(0.,.33,.67)+vU.y*2.-uTime*.4)),uHue); gl_FragColor=vec4(c*a,a); }` });
+    for (const s of [0, Math.PI]) { const b = new T.Mesh(new T.CylinderGeometry(2.4, 34, 260, 32, 1, true).translate(0, -130, 0).rotateX(1.571), this.beamMat); b.rotation.y = s; this.beams.add(b); }
+    this.level = -1; this.set(0);
+  }
+  set(level) { if (level === this.level) return; this.level = level; this.quarters.forEach((q, i) => { q.visible = i < level; }); this.lamp.material.color.set(level ? '#ffe2a0' : '#5d7078').multiplyScalar(level ? 1 + level * 0.5 : 1); this.beamMat.uniforms.uPow.value = level / 4; this.beamMat.uniforms.uHue.value = level >= 4 ? 1 : 0; this.beams.visible = level > 0; }
+  update(dt) { this.ring.rotation.y += dt * 0.12; this.beams.rotation.y -= dt * 0.35; }
+}
+
+// ---- creatures: feet at the origin, facing -Z. `move(t, happy)` brings them to life ----
+const eyes = (x, y, z, r = 0.13, gap = 0) => [-1, 1].flatMap((s) => [ball(r, s * x, y, z, '#1b2a33', { seg: 10 }), ball(r * 0.38, s * x - r * 0.3, y + r * 0.4, z - r * 0.82, '#ffffff', { seg: 6, glow: 0.6 })]);
+const cheeks = (x, y, z) => [-1, 1].map((s) => ball(0.12, s * x, y, z, '#ff8f94', { seg: 8, s: [1, 0.6, 0.5] }));
+const hop = (g, t, h, rate) => { const k = Math.abs(Math.sin(t * rate)); g.position.y = k * h; const q = 1 + (k - 0.5) * 0.16; g.scale.set(1 / Math.sqrt(q), q, 1 / Math.sqrt(q)); };
+export const CREATURES = [
+  () => { // Hopplet
+    const g = new T.Group(); g.add(mesh([ball(0.8, 0, 0.85, 0, '#f7e2c0', { s: [1, 0.95, 1.05] }), ball(0.5, 0, 0.7, -0.42, '#fff8ea'), ball(0.3, 0, 0.75, 0.85, '#ffffff', { seg: 10 }), ...eyes(0.32, 1.12, -0.66), ...cheeks(0.52, 0.92, -0.6), ball(0.08, 0, 0.98, -0.8, '#ff7f86', { seg: 7 }), ball(0.25, -0.4, 0.15, -0.2, '#f0d2a4', { s: [0.9, 0.6, 1.6] }), ball(0.25, 0.4, 0.15, -0.2, '#f0d2a4', { s: [0.9, 0.6, 1.6] })]));
+    const ears = [-1, 1].map((s) => { const e = new T.Group(); e.position.set(s * 0.3, 1.5, 0.05); e.add(mesh([ball(0.22, 0, 0.6, 0, '#f7e2c0', { s: [1, 3.2, 0.6] }), ball(0.14, 0, 0.6, -0.09, '#ffb3a8', { s: [1, 3.4, 0.4] })])); g.add(e); return e; });
+    return { g, r: 1, voice: 760, move: (t, h) => { hop(g, t, h ? 1.6 : 0.7, h ? 5 : 3.2); ears.forEach((e, i) => { e.rotation.z = (i ? -1 : 1) * (0.15 + Math.sin(t * 6.4) * 0.12); e.rotation.x = Math.cos(t * 6.4) * 0.2; }); } };
+  },
+  () => { // Moonpip
+    const g = new T.Group(); g.add(mesh([ball(0.75, 0, 0.72, 0, '#eef0ff', { s: [1.1, 0.95, 1.05] }), ...eyes(0.25, 0.85, -0.7, 0.16), ...cheeks(0.48, 0.65, -0.6), rod(0.04, 0.04, 0.7, 0, 1.6, 0, '#a9afd0', { seg: 6 }), ball(0.17, 0, 2, 0, '#9ff0ff', { glow: 1.5, seg: 10 }), ball(0.2, -0.75, 0.6, -0.1, '#dfe2f8', { seg: 8 }), ball(0.2, 0.75, 0.6, -0.1, '#dfe2f8', { seg: 8 })]));
+    return { g, r: 0.9, voice: 1050, move: (t, h) => { hop(g, t, h ? 3 : 1.1, h ? 2.6 : 1.5); g.rotation.z = Math.sin(t * 2) * 0.12; } };
+  },
+  () => { // Cinderpup
+    const g = new T.Group(); g.add(mesh([ball(0.62, 0, 0.95, 0.1, '#5a3a48', { s: [1, 0.9, 1.35] }), ball(0.55, 0, 1.45, -0.75, '#6d4755'), ball(0.26, 0, 1.3, -1.2, '#8a5e68'), ball(0.09, 0, 1.4, -1.43, '#1b2a33', { seg: 7 }), ...eyes(0.25, 1.62, -1.18, 0.12), ...[-1, 1].flatMap((s) => [ball(0.2, s * 0.42, 1.95, -0.65, '#ff8a3c', { s: [0.7, 1.4, 0.5], glow: 0.5 }), ball(0.18, s * 0.35, 0.25, -0.4, '#46303a', { s: [1, 1.5, 1] }), ball(0.18, s * 0.35, 0.25, 0.65, '#46303a', { s: [1, 1.5, 1] }), ball(0.12, s * 0.55, 1.1, 0.1, '#ffb347', { glow: 1.2, seg: 7 }), ball(0.1, s * 0.5, 1.2, 0.55, '#ffb347', { glow: 1.2, seg: 7 })])]));
+    const tail = new T.Group(); tail.position.set(0, 1.2, 0.85); tail.add(mesh([ball(0.18, 0, 0.3, 0.12, '#ff7a2e', { s: [1, 1.8, 1], glow: 1 }), ball(0.12, 0, 0.65, 0.2, '#ffd15c', { s: [1, 1.8, 1], glow: 1.5 })], { cast: false })); g.add(tail);
+    return { g, r: 1.2, voice: 420, move: (t, h) => { hop(g, t, h ? 0.9 : 0.16, h ? 6 : 6.5); tail.rotation.z = Math.sin(t * (h ? 18 : 8)) * 0.6; } };
+  },
+  () => { // Domeback
+    const g = new T.Group(); const spots = []; for (let i = 0; i < 7; i++) { const a = i * 0.9; const t = i ? 0.85 : 0; spots.push(ball(0.3, Math.sin(t) * Math.cos(a) * 1.13, 0.55 + Math.cos(t) * 1.06, Math.sin(t) * Math.sin(a) * 1.23, '#f6cf7a', { s: [1, 0.5, 1], seg: 10 })); }
+    g.add(mesh([paint(new T.SphereGeometry(1.2, 22, 10, 0, 6.3, 0, 1.6).scale(1, 0.95, 1.08).translate(0, 0.5, 0), '#c9644a'), rod(1.24, 1.15, 0.22, 0, 0.5, 0, '#f0b46a', { seg: 24 }), ...spots, ...[-1, 1].flatMap((s) => [ball(0.28, s * 0.75, 0.22, -0.6, '#8fbf7a', { s: [1, 0.8, 1] }), ball(0.28, s * 0.75, 0.22, 0.65, '#8fbf7a', { s: [1, 0.8, 1] })])]));
+    const head = new T.Group(); head.position.set(0, 0.7, -1.15); head.add(mesh([ball(0.46, 0, 0.22, -0.28, '#a4d18a'), ...eyes(0.24, 0.4, -0.63, 0.12), ...cheeks(0.36, 0.18, -0.58), rod(0.2, 0.26, 0.6, 0, 0, 0.1, '#8fbf7a', { rot: [1.1, 0, 0] })])); g.add(head);
+    return { g, r: 1.4, voice: 260, slow: 0.45, move: (t, h) => { hop(g, t, h ? 0.7 : 0.05, h ? 4 : 2.4); head.position.y = 0.7 + Math.sin(t * 2.4) * 0.08; head.rotation.z = h ? Math.sin(t * 8) * 0.3 : 0; } };
+  },
+  () => { // Swirlsnail
+    const g = new T.Group(), sh = []; for (let i = 0; i < 26; i++) { const a = i * 0.42, r = 0.95 - i * 0.032; sh.push(ball(0.34 - i * 0.008, 0, 1.25 + Math.sin(a) * r * 0.82, 0.28 + Math.cos(a) * r * 0.82, i % 4 < 2 ? '#ff7fa8' : '#fff4e4', { s: [1.3, 1, 1], seg: 9 })); }
+    g.add(mesh([ball(0.5, 0, 0.32, 0.1, '#c8f0dd', { s: [1, 0.62, 2.7] }), ball(0.46, 0, 0.75, -1.05, '#d8f8e8', { s: [1, 1.15, 0.9] }), ...cheeks(0.32, 0.72, -1.42), ...sh]));
+    const st = [-1, 1].map((s) => { const e = new T.Group(); e.position.set(s * 0.2, 1.1, -1.1); e.add(mesh([rod(0.06, 0.08, 0.6, 0, 0.3, 0, '#d8f8e8', { seg: 7 }), ball(0.17, 0, 0.65, 0, '#ffffff', { seg: 10 }), ball(0.1, 0, 0.67, -0.1, '#1b2a33', { seg: 8 })])); g.add(e); return e; });
+    return { g, r: 1.3, voice: 560, slow: 0.35, move: (t, h) => { const q = Math.sin(t * 3) * 0.06; g.scale.set(1 - q / 2, 1, 1 + q); g.position.y = h ? Math.abs(Math.sin(t * 4)) * 0.6 : 0; st.forEach((e, i) => { e.rotation.z = (i ? -1 : 1) * 0.25 + Math.sin(t * 2 + i) * 0.2; }); } };
+  },
+  () => { // Lanternfly (floats)
+    const g = new T.Group(), b = new T.Group(); g.add(b); b.add(mesh([ball(0.42, 0, 0, -0.35, '#2d6470'), ball(0.6, 0, -0.08, 0.5, '#ffd36b', { s: [0.9, 0.9, 1.15], glow: 1.1 }), ...eyes(0.2, 0.1, -0.68, 0.14), rod(0.03, 0.03, 0.5, -0.15, 0.55, -0.45, '#2d6470', { seg: 5, rot: [0, 0, 0.3] }), rod(0.03, 0.03, 0.5, 0.15, 0.55, -0.45, '#2d6470', { seg: 5, rot: [0, 0, -0.3] }), ball(0.09, -0.22, 0.8, -0.45, '#8dffe0', { glow: 1.6, seg: 7 }), ball(0.09, 0.22, 0.8, -0.45, '#8dffe0', { glow: 1.6, seg: 7 })]));
+    const w = [-1, 1].map((s) => { const e = new T.Group(); e.position.set(s * 0.25, 0.25, 0); e.add(mesh([ball(0.6, s * 0.65, 0, 0, '#a8fff0', { s: [1.1, 0.07, 0.65], glow: 0.7 })], { cast: false })); b.add(e); return e; });
+    return { g, r: 1, voice: 900, move: (t, h) => { b.position.y = 2 + Math.sin(t * 1.8) * 0.5 + (h ? 0.8 : 0); w.forEach((e, i) => { e.rotation.z = (i ? 1 : -1) * Math.sin(t * 22) * 0.7; }); b.rotation.y = h ? t * 5 : 0; } };
+  },
+  () => { // Snowhoot
+    const g = new T.Group(); g.add(mesh([ball(0.85, 0, 0.95, 0, '#ffffff', { s: [1, 1.15, 0.95] }), ball(0.62, 0, 0.8, -0.32, '#dff1fa', { s: [1, 1.15, 0.9] }), ball(0.36, -0.28, 1.42, -0.6, '#dff1fa', { s: [1, 1, 0.5] }), ball(0.36, 0.28, 1.42, -0.6, '#dff1fa', { s: [1, 1, 0.5] }), ...eyes(0.27, 1.44, -0.78, 0.16), paint(new T.ConeGeometry(0.13, 0.34, 8).rotateX(-1.9).translate(0, 1.22, -0.92), '#ffb03c'), ball(0.2, -0.3, 0.08, -0.35, '#ffb03c', { s: [1, 0.4, 1.4], seg: 9 }), ball(0.2, 0.3, 0.08, -0.35, '#ffb03c', { s: [1, 0.4, 1.4], seg: 9 }), paint(new T.ConeGeometry(0.16, 0.4, 7).rotateZ(0.35).translate(-0.45, 2, -0.1), '#c4dfee'), paint(new T.ConeGeometry(0.16, 0.4, 7).rotateZ(-0.35).translate(0.45, 2, -0.1), '#c4dfee')]));
+    const w = [-1, 1].map((s) => { const e = new T.Group(); e.position.set(s * 0.8, 1.35, 0); e.add(mesh([ball(0.3, s * 0.05, -0.42, 0, '#c4dfee', { s: [0.45, 1.8, 1.1] })])); g.add(e); return e; });
+    return { g, r: 1.1, voice: 640, move: (t, h) => { hop(g, t, h ? 1.1 : 0.1, h ? 5 : 5); g.rotation.z = Math.sin(t * 5) * 0.1; w.forEach((e, i) => { e.rotation.z = (i ? 1 : -1) * (0.15 + (h ? Math.abs(Math.sin(t * 14)) * 1.5 : 0.05)); }); } };
+  },
+  () => { // Sky whale (big!)
+    const g = new T.Group(), b = new T.Group(); g.add(b);
+    const top = '#5a9fb8', belly = '#ffe9cf', bl = []; for (let i = 0; i < 12; i++) bl.push(ball(0.55, Math.sin(i * 2.4) * 3.6, 4.6 - Math.abs(Math.sin(i * 2.4)) * 1.5, -5 + i * 1.1, '#ffd98a', { glow: 1, seg: 14 }));
+    b.add(mesh([ball(6, 0, 0, -1, top, { s: [1, 0.85, 1.75], seg: 32 }), ball(5.7, 0, -0.9, -1.6, belly, { s: [0.97, 0.78, 1.66], seg: 28 }), ball(0.8, -5.1, 0.4, -6.2, '#1b2a33'), ball(0.8, 5.1, 0.4, -6.2, '#1b2a33'), ball(0.28, -5.6, 0.8, -6.6, '#ffffff', { glow: 0.8, seg: 8 }), ball(0.28, 5.6, 0.8, -6.6, '#ffffff', { glow: 0.8, seg: 8 }), ...bl], { cast: false }));
+    const fins = [-1, 1].map((s) => { const e = new T.Group(); e.position.set(s * 5, -1.5, -2); e.add(mesh([ball(3, s * 3, 0, 0.8, top, { s: [1.3, 0.16, 0.6] })], { cast: false })); b.add(e); return e; });
+    const tail = new T.Group(); tail.position.set(0, 0.3, 8); tail.add(mesh([ball(2, 0, 0, 1.4, top, { s: [0.8, 0.7, 2] }), ball(2.4, -2.4, 0.2, 5, top, { s: [1.3, 0.16, 0.7], rot: [0, 0.4, 0] }), ball(2.4, 2.4, 0.2, 5, top, { s: [1.3, 0.16, 0.7], rot: [0, -0.4, 0] })], { cast: false })); b.add(tail);
+    return { g, r: 14, voice: 150, whale: 1, move: (t, h) => { fins.forEach((e, i) => { e.rotation.z = (i ? 1 : -1) * Math.sin(t * 1.3) * 0.4; }); tail.rotation.x = Math.sin(t * 1.3 + 1) * 0.3; b.position.y = Math.sin(t * 1.3) * 1.2; b.rotation.z = h ? t * 2.2 : 0; } };
+  },
+];
+
+// ---- asteroid belt ----
+export class Belt {
+  constructor(rockGeo) {
+    const rand = rng(77), n = BELT.count, m = this.mesh = new T.InstancedMesh(rockGeo, solid, n), M = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), c = new T.Color(); this.rocks = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.283 + rand() * 0.02, r = BELT.r + (rand() - 0.5) * 130, s = 2.5 + rand() ** 3 * 16, p = V(Math.cos(a) * r, (rand() - 0.5) * 70, Math.sin(a) * r);
+      M.compose(p, q.setFromEuler(e.set(rand() * 6, rand() * 6, 0)), V(s, s * (0.8 + rand() * 0.4), s)); m.setMatrixAt(i, M); m.setColorAt(i, c.setHSL(0.05 + rand() * 0.07, 0.25, 0.42 + rand() * 0.2)); this.rocks.push({ p, r: s * 1.15 });
+    }
+    m.computeBoundingSphere();
+    this.spots = Array.from({ length: BELT_N }, (_, i) => { const R = this.rocks[Math.floor(((i + 0.37) / BELT_N) * n)]; return R.p.clone().add(V(0, R.r + 9, 0)); });
+  }
+}
+
+// ---- sky, sun and drifting star dust ----
+export function bakeSky(renderer, size) {
+  const rt = new T.WebGLCubeRenderTarget(size, { type: T.HalfFloatType, generateMipmaps: false }), s = new T.Scene();
+  const m = new T.Mesh(new T.SphereGeometry(10, 32, 16), new T.ShaderMaterial({ side: T.BackSide, vertexShader: 'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: `varying vec3 vP; ${GLSL_NOISE}
+    float f6(vec3 p){ float s=0.,a=.5; for(int i=0;i<7;i++){ s+=a*vn(p); p=p*2.07+3.3; a*=.52; } return s; }
+    void main(){ vec3 d=normalize(vP); vec3 q=d*2.1; vec3 w=vec3(f6(q+1.7),f6(q+8.2),f6(q+4.9)); float n=f6(q+w*1.9), n2=f6(d*3.3+w*1.3+20.);
+      vec3 ax=normalize(vec3(.35,.86,.25)); float band=exp(-pow((dot(d,ax)+(w.x-.5)*.55)*2.5,2.));
+      vec3 c=mix(vec3(.004,.016,.03),vec3(.008,.045,.062),smoothstep(-.7,.8,d.y+n*.4));
+      float cloud=band*smoothstep(.42,.86,n); c+=mix(vec3(.02,.13,.15),vec3(.42,.13,.09),smoothstep(.4,.75,w.y))*cloud*1.05; c+=vec3(.75,.38,.14)*band*pow(smoothstep(.56,.95,n),2.)*.8;
+      c+=vec3(.03,.16,.13)*smoothstep(.55,.85,n2)*(1.-band)*.5; c*=1.-.72*smoothstep(.5,.72,n2)*band; gl_FragColor=vec4(c,1.); }` }));
+  s.add(m); const cam = new T.CubeCamera(0.1, 20, rt); cam.update(renderer, s); m.geometry.dispose(); m.material.dispose(); return rt.texture;
+}
+export function makeStars() {
+  const n = 5200, rand = rng(9), p = new Float32Array(n * 3), k = new Float32Array(n * 2), c = new Float32Array(n * 3), pal = ['#ffffff', '#ffe2b8', '#bfe6ff', '#ffc9b0', '#d6fff0'].map((x) => new T.Color(x)), ax = V(0.35, 0.86, 0.25).normalize(), v = V();
+  for (let i = 0; i < n; i++) { do { const z = rand() * 2 - 1, a = rand() * 6.283, s = Math.sqrt(1 - z * z); v.set(s * Math.cos(a), z, s * Math.sin(a)); } while (Math.abs(v.dot(ax)) > 0.3 && rand() < 0.45); p.set([v.x, v.y, v.z], i * 3); k.set([0.6 + rand() ** 9 * 4.2, rand() * 60], i * 2); const q = pal[(rand() * 5) | 0]; c.set([q.r, q.g, q.b], i * 3); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('k', new T.BufferAttribute(k, 2)); g.setAttribute('c', new T.BufferAttribute(c, 3));
+  const m = new T.Points(g, new T.ShaderMaterial({ uniforms: { uTime: time, uPx: { value: 1 } }, transparent: true, depthWrite: false, depthTest: true, blending: T.AdditiveBlending,
+    vertexShader: 'attribute vec2 k; attribute vec3 c; uniform float uTime,uPx; varying vec3 vC; varying float vS; void main(){ vec4 q=projectionMatrix*vec4(mat3(viewMatrix)*position*100.,1.); gl_Position=q.xyww; gl_Position.z=q.w*.99999; float tw=.75+.25*sin(uTime*(1.+fract(k.y)*2.5)+k.y); vS=k.x; vC=c*tw; gl_PointSize=(1.6+k.x*2.1)*uPx; }',
+    fragmentShader: 'varying vec3 vC; varying float vS; void main(){ vec2 q=gl_PointCoord*2.-1.; float d=length(q); float a=pow(max(0.,1.-d),2.2); if(vS>1.8) a+=.5*pow(max(0.,1.-abs(q.x*q.y)*30.),4.)*(1.-d); gl_FragColor=vec4(vC*a*(.6+min(vS,2.)*.6),a); }' }));
+  m.frustumCulled = false; m.renderOrder = -1; return m;
+}
+export function makeSun() {
+  const g = new T.Group();
+  g.add(new T.Mesh(new T.SphereGeometry(SUN_R, 64, 40), new T.ShaderMaterial({ uniforms: { uTime: time }, vertexShader: WORLD_VERT,
+    fragmentShader: `uniform float uTime; varying vec3 vW; varying vec3 vN; varying vec3 vL; ${GLSL_NOISE}
+    void main(){ vec3 p=normalize(vL)*5.; float t=uTime*.05; vec3 w=vec3(fbm3(p+t),fbm3(p*1.3-t),fbm3(p+5.)); float n=fbm3(p*1.6+w*2.4+t); float f=dot(vN,normalize(cameraPosition-vW));
+    vec3 c=mix(vec3(1.,.26,.03),vec3(1.,.62,.14),smoothstep(.3,.6,n)); c=mix(c,vec3(1.,.93,.62),smoothstep(.55,.8,n)); gl_FragColor=vec4(c*(1.15+pow(1.-max(0.,f),2.)*.9),1.); }` })));
+  const halo = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ uniforms: { uTime: time }, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+    vertexShader: `varying vec2 vU; void main(){ vU=uv*2.-1.; vec4 c=viewMatrix*vec4(0.,0.,0.,1.); c.xy+=vU*${(SUN_R * 5).toFixed(1)}; gl_Position=projectionMatrix*c; }`,
+    fragmentShader: `uniform float uTime; varying vec2 vU; ${GLSL_NOISE} void main(){ float d=length(vU); float a=atan(vU.y,vU.x); float r=vn(vec3(cos(a)*3.,sin(a)*3.,uTime*.12)); float g=pow(max(0.,1.-d),3.2)*(.55+.5*r)*smoothstep(.12,.21,d); gl_FragColor=vec4(vec3(1.,.55,.2)*g,g); }` }));
+  halo.frustumCulled = false; halo.renderOrder = 3; g.add(halo); return g;
+}
+export function makeDust() {
+  const n = 420, L = 160, rand = rng(4), p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = rand() * L;
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3));
+  const m = new T.Points(g, new T.ShaderMaterial({ uniforms: { uScale: { value: 600 }, uOn: { value: 1 } }, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+    vertexShader: `uniform float uScale,uOn; varying float vA; void main(){ vec3 q=mod(position-cameraPosition,${L}.)-${L / 2}.; vec4 v=viewMatrix*vec4(cameraPosition+q,1.); gl_Position=projectionMatrix*v; vA=smoothstep(${L / 2}.,20.,length(q))*smoothstep(1.,8.,-v.z)*uOn; gl_PointSize=max(1.5,.14*uScale/max(1.,-v.z)); }`,
+    fragmentShader: 'varying float vA; void main(){ float d=length(gl_PointCoord*2.-1.); float a=max(0.,1.-d)*vA*.7; gl_FragColor=vec4(vec3(.8,.95,1.)*a,a); }' }));
+  m.frustumCulled = false; return m;
+}
