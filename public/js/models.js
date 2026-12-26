@@ -25,8 +25,6 @@ export class Ship {
     body.push(rod(0.07, 0.07, 1.1, 0, -1.5, -1.6, INK, { seg: 8 }), ball(0.26, 0, -2.05, -1.6, INK, { s: [1, 0.5, 1.2], seg: 10 }));
     const fin = new T.ExtrudeGeometry(new T.Shape([[0, 0], [1.5, 0], [1.75, 1.7], [1.05, 1.7]].map(([x, y]) => new T.Vector2(x, y))), { depth: 0.14, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2 });
     body.push(paint(fin.rotateY(-Math.PI / 2).translate(0.07, 1, 0.8), PEARL));
-    // star badge on the nose
-    const star = starGeo(0.42, 0.2, 0.06); body.push(paint(star.rotateX(-1.18).translate(0, 1.23, -1.95), GOLD, 0.25));
     this.body = mesh(body); g.add(this.body);
     const dome = new T.Mesh(new T.SphereGeometry(0.98, 24, 16).scale(0.92, 0.85, 1.35).translate(0, 0.98, -0.25), glass); dome.castShadow = true; g.add(dome);
     this.pilot = mesh([ball(0.42, 0, 1.2, -0.25, PEARL, { seg: 12 })], { cast: false });
