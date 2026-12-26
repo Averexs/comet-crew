@@ -1,6 +1,7 @@
 // Comet Crew server: serves the game's files and passes messages between players.
 import http from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { createReadStream, promises as fsp, statSync, mkdirSync, readFileSync } from 'node:fs';
 import { createGzip } from 'node:zlib';
 import path from 'node:path';
@@ -11,7 +12,22 @@ import { CRYSTALS, FRIENDS, NAME_A, NAME_B, COLORS, PICTURES, MAX_CREW } from '.
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
-const STATE_LEN = 18;
+const VERSION = JSON.parse(readFileSync(path.join(PUBLIC, '..', 'package.json'), 'utf8')).version;
+const STATE_LEN = 18, MAX_CONNECTIONS = 300;
+// A player connected with ordinary web requests, for proxies that don't pass WebSockets on.
+// It has the same shape as a WebSocket, so the rest of the server doesn't care which one it is.
+class Stream extends EventEmitter {
+  constructor(res) {
+    super(); this.res = res; this.readyState = 1; this.key = randomBytes(18).toString('base64url');
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
+    res.write(`event: key\ndata: ${this.key}\n\n`);
+    res.on('close', () => { this.readyState = 3; this.emit('close'); }); res.on('error', () => {});
+  }
+  get bufferedAmount() { return this.res.writableLength; }
+  send(text) { this.res.write(`data: ${text}\n\n`); }
+  close() { this.res.end(); }
+  terminate() { this.res.destroy(); }
+}
 const isInt = (v, n) => Number.isInteger(v) && v >= 0 && v < n;
 
 export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {}) {
@@ -51,10 +67,11 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
   const server = http.createServer((req, res) => {
     let p;
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
+    if (p.endsWith('/live')) { live(req, res); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     if (p === '/health') {
       let players = 0; for (const c of crews.values()) players += c.players.size;
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, players }));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, version: VERSION, players }));
       return;
     }
     if (p.endsWith('/')) p += 'index.html';
@@ -76,10 +93,25 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
   });
 
   // ---- players ----
+  const streams = new Map(); // key -> Stream
+  function live(req, res) {
+    if (req.method === 'GET') {
+      if (wss.clients.size + streams.size >= MAX_CONNECTIONS) { res.writeHead(503).end(); return; }
+      const s = new Stream(res); streams.set(s.key, s); s.on('close', () => streams.delete(s.key)); connect(s); return;
+    }
+    const s = req.method === 'POST' && streams.get(new URL(req.url, 'http://x').searchParams.get('k'));
+    if (!s) { res.writeHead(req.method === 'POST' ? 410 : 405).end(); req.resume(); return; }
+    let body = '';
+    req.setEncoding('utf8').on('error', () => {}).on('data', (d) => { body += d; if (body.length > 32768) req.destroy(); }).on('end', () => {
+      let list; try { list = JSON.parse(body); } catch { /* ignored below */ }
+      if (Array.isArray(list)) for (const m of list.slice(0, 20)) s.emit('message', JSON.stringify(m));
+      res.writeHead(204).end();
+    });
+  }
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   server.on('upgrade', (req, sock, head) => {
     sock.on('error', () => {});
-    if (!/\/ws$/.test(req.url.split('?')[0]) || wss.clients.size >= 300) { sock.destroy(); return; }
+    if (!/\/ws$/.test(req.url.split('?')[0]) || wss.clients.size + streams.size >= MAX_CONNECTIONS) { sock.destroy(); return; }
     wss.handleUpgrade(req, sock, head, (ws) => connect(ws));
   });
   const send = (ws, m) => { if (ws.readyState === 1 && ws.bufferedAmount < 262144) ws.send(typeof m === 'string' ? m : JSON.stringify(m)); };
@@ -150,9 +182,10 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
   }, tickMs);
   const beat = setInterval(() => {
     for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); }
+    for (const s of streams.values()) s.res.write(':\n\n'); // keeps quiet connections open
     const old = Date.now() - 400 * 864e5; // forget crews nobody has used for over a year
     for (const [code, c] of crews) if (!c.players.size && (c.seen < old || (!c.crystals.size && !c.friends.size && c.epoch === 1))) crews.delete(code);
-  }, 25000);
+  }, 15000);
 
   return new Promise((resolve, reject) => {
     server.on('error', reject);
@@ -160,7 +193,7 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
       port: server.address().port,
       async close() {
         clearInterval(tick); clearInterval(beat);
-        for (const ws of wss.clients) ws.terminate();
+        for (const ws of [...wss.clients, ...streams.values()]) ws.terminate();
         server.closeAllConnections?.();
         await new Promise((r) => server.close(r));
         await writeNow();

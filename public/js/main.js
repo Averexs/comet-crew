@@ -24,17 +24,21 @@ const pick = (n) => Math.floor(Math.random() * n);
 const you = Object.assign({ a: pick(12), b: pick(12), c: pick(5) }, store.get('you', {}));
 const validCode = (c) => typeof c === 'string' && /^[0-8]{4}$/.test(c);
 let code = (location.hash.match(/crew=(\d{4})/) || [])[1];
-if (!validCode(code)) code = store.get('code', '');
-if (!validCode(code)) code = Array.from({ length: 4 }, () => pick(PICTURES.length)).join('');
+// The plain address puts everyone in the same home crew. Picking other pictures, or following an invite link, is remembered.
+const HOME = '0123', solo = 'solo' in document.body.dataset;
+const useCrew = (c, chosen) => { code = c; if (chosen) store.set('crew', c); if (!solo) try { history.replaceState(null, '', '#crew=' + c); } catch { /* preview pages */ } };
+if (validCode(code)) useCrew(code, true); else { const c = store.get('crew', HOME); useCrew(validCode(c) ? c : HOME); }
 const nameOf = (p) => `${NAME_A[p.a] || NAME_A[0]} ${NAME_B[p.b] || NAME_B[0]}`;
 const sound = new Sound(); sound.on = store.get('sound', true); sound.talk = store.get('talk', true);
 $('talk').checked = sound.talk; $('talk').onchange = (e) => { sound.talk = e.target.checked; store.set('talk', sound.talk); if (!sound.talk) window.speechSynthesis?.cancel(); };
 function drawMenu() {
   $('name').textContent = nameOf(you);
   $('colors').replaceChildren(...COLORS.map((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', c); b.ariaLabel = ['Red', 'Yellow', 'Green', 'Blue', 'Pink', 'White'][i]; b.setAttribute('aria-pressed', i === you.c); b.onclick = () => { you.c = i; keep(); sound.click(); drawMenu(); $('colors').children[i].focus(); me?.recolor(); }; return b; }));
-  $('code').replaceChildren(...[...code].map((d, i) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = PIC[PICTURES[d]]; b.ariaLabel = `Picture ${i + 1}: ${PICTURES[d]}. Change it`; b.onclick = () => { code = code.slice(0, i) + ((+d + 1) % PICTURES.length) + code.slice(i + 1); keep(); sound.click(); drawMenu(); $('code').children[i].focus(); }; return b; }));
+  $('code').replaceChildren(...[...code].map((d, i) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = PIC[PICTURES[d]]; b.ariaLabel = `Picture ${i + 1}: ${PICTURES[d]}. Change it`; b.onclick = () => { useCrew(code.slice(0, i) + ((+d + 1) % PICTURES.length) + code.slice(i + 1), true); sound.click(); drawMenu(); $('code').children[i].focus(); }; return b; }));
 }
-const keep = () => { store.set('you', you); store.set('code', code); };
+// an invite link pasted into a tab that already has the game open
+addEventListener('hashchange', () => { const c = (location.hash.match(/crew=(\d{4})/) || [])[1]; if (validCode(c) && c !== code) { useCrew(c, true); if (playing) showMenu(true); drawMenu(); } });
+const keep = () => { store.set('you', you); };
 $('shuffle').onclick = () => { you.a = pick(12); you.b = pick(12); keep(); drawMenu(); sound.click(); };
 $('invite').onclick = async () => {
   const url = `${location.origin}${location.pathname}#crew=${code}`;
@@ -167,6 +171,7 @@ function newMe() {
     ship: { pos: V(...SPAWN), quat: new T.Quaternion(), fwd: V(1, 0, 0), up: V(0, 1, 0) },
     foot: { pos: V(), fwd: V(0, 0, -1), up: V(0, 1, 0), quat: new T.Quaternion(), vr: 0, v: 0, ground: true, fuel: 1, jet: false },
   });
+  me.ship.pos.z += (pick(8) - 3.5) * 12; me.ship.pos.y += pick(3) * 7 - 7; // side by side, so ships don't start inside each other
   me.ship.fwd.set(STATION.pos[0] - SPAWN[0], -8, STATION.pos[2] - SPAWN[2]).normalize(); look(me.ship.fwd, Y, me.ship.quat);
 }
 const nearest = (p) => { let b = null, bd = 1e9; for (const P of planets) { const d = p.distanceTo(P.center) - P.r; if (d < bd) { bd = d; b = P; } } return [b, bd]; };
@@ -436,7 +441,7 @@ function showKeys(mode) {
 }
 function drawCrew() {
   const l = [...others.values()].map((o) => { const b = document.createElement('button'); b.style.setProperty('--c', COLORS[o.info.c]); b.innerHTML = '<i></i>'; b.append(nameOf(o.info)); b.title = 'Fly to ' + nameOf(o.info); b.onclick = () => { goToPlayer(o.info.id); b.blur(); }; return b; });
-  if (!l.length) { const p = document.createElement('p'); p.textContent = net.online ? 'Just you so far. Send the invite link from the menu.' : 'solo' in document.body.dataset ? 'Solo version' : 'Exploring on your own. Not connected to the crew.'; l.push(p); } $('crew').replaceChildren(...l);
+  if (!l.length) { const p = document.createElement('p'); p.textContent = net.online ? 'Just you so far. Friends join with these pictures:' : solo ? 'Solo version' : net.fails > 1 ? "Can't reach the game server, so friends can't see you. Trying again…" : 'Joining your crew…'; l.push(p); if (!solo) { const c = document.createElement('div'); c.className = 'pics'; c.innerHTML = [...code].map((d) => `<span class="pic">${PIC[PICTURES[d]]}</span>`).join(''); l.push(c); } } $('crew').replaceChildren(...l);
 }
 // labels that point to friends, your ship and the closest crystal
 const marks = {};
@@ -469,6 +474,7 @@ const net = new Net({
   do(m) { const o = others.get(m.by); if (o?.seen) show(o, m.k); },
   fresh(m) { epoch = m.epoch; got.clear(); pals.clear(); setLevel(); drawScore(); toast('star', 'A new adventure!', 'The star crystals are hiding again. Can you find them all?'); },
   lost() { for (const o of others.values()) o.remove(); others.clear(); drawCrew(); toast(null, 'Lost the connection', 'Trying to get back to your crew. You can keep playing.'); },
+  cant() { drawCrew(); toast(null, "Can't reach your crew", "You can keep playing, but friends can't see you yet. Still trying."); },
   full() { drawCrew(); toast(null, 'This crew is full', 'Pick different pictures in the menu to start another crew.'); },
 });
 const who = (id) => (others.get(id) ? nameOf(others.get(id).info) : 'Your crew'); const addOther = (p) => { const o = new Player(p); o.seen = false; o.shipM.root.visible = o.man.root.visible = false; others.set(p.id, o); };
@@ -549,17 +555,17 @@ $('start').onsubmit = (e) => {
   if (joined !== sig) {
     const newCrew = joined.slice(0, 4) !== code; if (newCrew) { got.clear(); pals.clear(); epoch = 0; const solo = store.get('solo-' + code, null); if (solo) { solo.c?.forEach((i) => i < CRYSTALS && got.add(i)); solo.f?.forEach((i) => pals.add(i)); } }
     joined = sig; net.closed = true; const old = net.ws; net.ws = null; net.online = false; old?.close(); for (const o of others.values()) o.remove(); others.clear();
-    net.join(() => ({ crew: code, ...you, epoch, crystals: [...got], friends: [...pals] })); if (!('solo' in document.body.dataset)) try { history.replaceState(null, '', '#crew=' + code); } catch { /* preview pages */ }
+    net.join(() => ({ crew: code, ...you, epoch, crystals: [...got], friends: [...pals] }));
   }
   setLevel(); showMenu(false); view.mode = me.mode === 'foot'; drawScore(); drawCrew(); drawMarks();
-  if (!keysSeen.ship) { showKeys('ship'); setTimeout(() => toast('rocket', 'Hello, explorer!', 'Pick a world at the bottom of the screen to fly there.', 7), 900); }
+  if (!keysSeen.ship) { showKeys('ship'); setTimeout(() => net.fails < 2 && toast('rocket', 'Hello, explorer!', 'Pick a world at the bottom of the screen to fly there.', 7), 900); }
 };
 $('again').onclick = () => $('reset').showModal();
 $('resetYes').onclick = () => { $('reset').close(); if (net.online) net.send({ t: 'new' }); else { got.clear(); pals.clear(); setLevel(); saved(); } $('again').hidden = true; };
 
 // ---------------------------------------------------------------- load
 (async () => {
-  drawMenu(); if ('solo' in document.body.dataset) $('code').parentElement.hidden = true; const breathe = () => new Promise((r) => setTimeout(r, 0)); resize();
+  drawMenu(); if (solo) $('code').parentElement.hidden = true; const breathe = () => new Promise((r) => setTimeout(r, 0)); resize();
   for (let i = 0; i < PLANETS.length; i++) { $('go').textContent = `Building ${PLANETS[i].name}…`; await breathe(); const P = new Planet(i); planets.push(P); scene.add(P.group); }
   $('go').textContent = 'Waking the animals…'; await breathe(); belt = new Belt(PROPS.rock.geo ||= PROPS.rock.make()); scene.add(belt.mesh); buildCrystals(); drawCrystals(); buildCreatures(); newMe();
   herd.forEach((c) => { c.g.visible = false; }); me.man.root.visible = false; makePictures(); buildDock(); scene.background = bakeSky(renderer, 1024); resize();

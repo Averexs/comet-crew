@@ -55,6 +55,7 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--gold); }
 #crew button:hover { background: #17495b; }
 #crew i, .mark i { width: 18px; height: 18px; border-radius: 50%; background: var(--c); flex: none; }
 #crew p { font-size: 16px; color: var(--soft); text-align: right; max-width: 15em; }
+#crew .pics { display: flex; gap: 4px; } #crew .pics .pic { width: 30px; height: 30px; }
 #low { position: absolute; left: 0; right: 0; bottom: 14px; display: grid; justify-items: center; gap: 12px; }
 #act { display: flex; align-items: center; gap: 14px; font-weight: 800; font-size: 24px; padding: 9px 24px 9px 10px; border-radius: 20px; background: var(--pearl); color: #0b2733; box-shadow: 0 6px 0 #86a9ae; }
 #act span { padding-top: 4px; }

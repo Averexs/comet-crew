@@ -5,7 +5,7 @@ A peaceful space exploration game for the browser that you play together. Fly be
 ![The start screen](docs/start.jpg)
 
 - **Nobody can lose.** There are no enemies, no damage and no timer. Ships bounce softly off anything they touch.
-- **Play together.** Everyone who picks the same four secret pictures flies in the same crew (up to 8 players). Crystals and animal friends are shared, and the server remembers them.
+- **Play together.** Everyone who opens the plain address starts in the same home crew (up to 8 players). For a private crew, pick four other pictures and share the invite link. Crystals and animal friends are shared, and the server remembers them.
 - **Safe to put online.** There is no chat and no typing. Names come from a built-in list, and there is no list of crews to browse.
 - **Easy for young players.** Press a number to fly to a world by itself, press E to do the thing on the button, and messages can be read out loud.
 
@@ -54,7 +54,7 @@ To build the image yourself from a clone, run `docker compose -f docker-compose.
 
 ### Behind a web address
 
-The game uses a WebSocket at `ws` next to the page, so the proxy has to pass WebSockets through. Caddy, Traefik and Cloudflare Tunnel do this on their own. In Nginx Proxy Manager, turn on **Websockets Support**. For plain nginx:
+It works behind any normal proxy. Movement is smoothest over a WebSocket (at `ws`, next to the page), and if the proxy blocks that, the game switches to ordinary web requests (at `live`) by itself. Caddy, Traefik and Cloudflare Tunnel pass WebSockets on their own. In Nginx Proxy Manager, turn on **Websockets Support**. For plain nginx:
 
 ```nginx
 location / {
@@ -85,6 +85,12 @@ It also works in a subfolder such as `example.com/comet/` if the proxy strips th
 | B, H, Esc | Friends book, show the keys, menu | Same |
 
 Click a friend's name at the top right to fly to them.
+
+## If friends can't see each other
+
+- Both players need the same four pictures. They show at the top right while you're alone, and in the menu. If they differ, open the same invite link on both computers.
+- If it says "Can't reach the game server", the proxy or server is blocking the connection. Open `/health` on your site: it should show the version and how many players are connected.
+- After an update, reload the page on every computer.
 
 ## Settings for the server
 

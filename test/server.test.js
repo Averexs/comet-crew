@@ -66,3 +66,19 @@ test('only the game files are served', async () => {
     assert.equal((await fetch(u + '/', { method: 'POST' })).status, 405); assert.equal((await (await fetch(u + '/health')).json()).ok, true);
   } finally { await s.close(); }
 });
+
+test('players behind a proxy without WebSockets can join the same crew', async () => {
+  const s = await startServer({ port: 0, dataDir: dir() }), url = `http://127.0.0.1:${s.port}/live`;
+  try {
+    const a = await player(s.port, '4444'); await a.get('hi');
+    const stop = new AbortController(), r = await fetch(url, { signal: stop.signal }); let text = ''; const rd = r.body.getReader();
+    const until = async (x) => { while (!text.includes(x)) { const { value, done } = await rd.read(); if (done) throw new Error('closed'); text += Buffer.from(value).toString(); } };
+    await until('event: key'); await until('\n\n'); const key = text.match(/data: (\S+)/)[1], post = (b, k = key) => fetch(url + '?k=' + k, { method: 'POST', body: typeof b === 'string' ? b : JSON.stringify(b) });
+    assert.equal((await post([{ t: 'join', crew: '4444', a: 0, b: 0, c: 0 }])).status, 204); await until('"t":"hi"');
+    const id = (await a.get('in')).p.id; await post([{ t: 's', s: state(7) }, { t: 'get', i: 1 }]);
+    assert.equal((await a.get('got')).by, id); assert.equal((await a.get('s')).l[0][0], id);
+    a.send({ t: 'get', i: 2 }); await until('"t":"got","i":2');
+    assert.equal((await post('nonsense')).status, 204); assert.equal((await post([], 'wrong')).status, 410);
+    stop.abort(); assert.equal((await a.get('out')).id, id);
+  } finally { await s.close(); }
+});
