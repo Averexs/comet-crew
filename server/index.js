@@ -2,7 +2,7 @@
 import http from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { createReadStream, promises as fsp, statSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { createReadStream, promises as fsp, statSync, mkdirSync, readFileSync, readdirSync, chownSync, accessSync, constants } from 'node:fs';
 import { createGzip } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -57,7 +57,7 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
       fsp.rename(file, file + '.damaged-' + Date.now()).catch(() => {});
     }
   }
-  let saveTimer = null, saving = Promise.resolve();
+  let saveTimer = null, saving = Promise.resolve(), saveError = null;
   const writeNow = () => {
     clearTimeout(saveTimer); saveTimer = null;
     const out = {};
@@ -66,10 +66,17 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
     saving = saving.then(async () => {
       await fsp.writeFile(file + '.tmp', JSON.stringify(out));
       await fsp.rename(file + '.tmp', file);
-    }).catch((e) => console.error('Could not save crews:', e.message));
+      if (saveError) console.log('Saving works again.');
+      saveError = null;
+    }).catch((e) => { // nothing is lost while the server runs, so say it once and keep trying
+      if (!saveError) console.error(`Could not save crews: ${e.message}\nProgress is only in memory until this is fixed. Trying again every 30 seconds.`);
+      saveError = e.code || 'error';
+      if (!saveTimer && !closed) { saveTimer = setTimeout(writeNow, 30000); saveTimer.unref(); }
+    });
     return saving;
   };
-  const save = () => { if (!saveTimer) saveTimer = setTimeout(writeNow, 1500); };
+  let closed = false;
+  const save = () => { if (saveError) { clearTimeout(saveTimer); saveTimer = null; } if (!saveTimer) saveTimer = setTimeout(writeNow, 1500); };
 
   // ---- files ----
   const server = http.createServer((req, res) => {
@@ -79,7 +86,7 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     if (p === '/health') {
       let players = 0; for (const c of crews.values()) players += c.players.size;
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, version: VERSION, players }));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, version: VERSION, players, saving: !saveError }));
       return;
     }
     if (p.endsWith('/') || p.endsWith('/index.html')) {
@@ -203,17 +210,30 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
     server.listen(port, () => resolve({
       port: server.address().port,
       async close() {
-        clearInterval(tick); clearInterval(beat);
+        closed = true; clearInterval(tick); clearInterval(beat);
         for (const ws of [...wss.clients, ...streams.values()]) ws.terminate();
         server.closeAllConnections?.();
         await new Promise((r) => server.close(r));
-        await writeNow();
+        await writeNow(); clearTimeout(saveTimer);
       },
     }));
   });
 }
 
+// In Docker the game starts as root only to make sure it owns its save folder (Docker creates mounted folders
+// as root), and then gives root up before it opens to the network. RUN_AS is set in the Dockerfile.
+function dropRoot(dir) {
+  const [uid, gid] = (process.env.RUN_AS || '').split(':').map(Number);
+  if (process.getuid?.() === 0 && uid > 0 && gid > 0) {
+    mkdirSync(dir, { recursive: true });
+    try { for (const f of ['', ...readdirSync(dir).filter((n) => n.startsWith('crews.json'))]) chownSync(path.join(dir, f), uid, gid); } catch (e) { console.error(`Could not take over ${dir}: ${e.message}`); }
+    process.setgroups([gid]); process.setgid(gid); process.setuid(uid);
+  }
+  try { mkdirSync(dir, { recursive: true }); accessSync(dir, constants.W_OK); } catch { console.error(`WARNING: the game can't write to ${dir}, so progress will be lost when it restarts. Make that folder writable for user ${process.getuid?.() ?? ''}.`); }
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  dropRoot(process.env.DATA_DIR || './data');
   const s = await startServer({ port: Number(process.env.PORT) || 8080, dataDir: process.env.DATA_DIR || './data' });
   console.log(`Comet Crew is running: http://localhost:${s.port}`);
   let closing = false;

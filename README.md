@@ -95,6 +95,8 @@ Click a friend's name at the top right to fly to them.
 - If it says "Can't reach the game server", the proxy or server is blocking the connection. Open `/health` on your site: it should show the version and how many players are connected.
 - After an update, reload the page on every computer.
 
+If the log says "Could not save crews", the game can't write to its data folder. Current images fix the folder's owner by themselves when they start. If you set `user:` in your compose file, that user needs to own the folder.
+
 ## Settings for the server
 
 | Variable | Default | What it does |

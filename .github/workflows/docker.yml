@@ -24,8 +24,17 @@ jobs:
           docker run -d --name cc -p 8090:8080 -v cc-data:/data comet-crew:test
           for i in $(seq 1 20); do curl -fs localhost:8090/health && break; sleep 1; done
           curl -fs localhost:8090/ | grep -q "Comet Crew"
-          docker exec cc sh -c 'touch /data/ok'
           docker stop cc
+      - name: Save into a folder that Docker created as root
+        run: |
+          docker run -d --name bind -p 8091:8080 -v "$PWD/fresh-data:/data" comet-crew:test
+          for i in $(seq 1 20); do curl -fs localhost:8091/health && break; sleep 1; done
+          test "$(docker exec bind sh -c "awk '/^Uid/{print \$2}' /proc/1/status")" = 1000
+          node -e "const W=require('ws'),w=new W('ws://localhost:8091/ws');w.on('open',()=>{w.send(JSON.stringify({t:'join',crew:'0123',a:0,b:0,c:0}));w.send(JSON.stringify({t:'get',i:5}));setTimeout(()=>process.exit(),2500)})"
+          grep -q '"crystals":\[5\]' fresh-data/crews.json
+          docker stop bind; docker start bind; sleep 2
+          curl -fs localhost:8091/health | grep '"saving":true'
+          docker logs bind; docker stop bind
 
   publish:
     needs: test

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
@@ -84,4 +84,13 @@ test('players behind a proxy without WebSockets can join the same crew', async (
     assert.equal((await post('nonsense')).status, 204); assert.equal((await post([], 'wrong')).status, 410);
     stop.abort(); assert.equal((await a.get('out')).id, id);
   } finally { await s.close(); }
+});
+
+test('a failed save is reported, kept in memory, and written once it can be', async () => {
+  const d = dir(), block = path.join(d, 'crews.json.tmp'); mkdirSync(block); // a folder in the way makes writing fail
+  const s = await startServer({ port: 0, dataDir: d }), health = async () => (await (await fetch(`http://127.0.0.1:${s.port}/health`)).json()).saving;
+  const a = await player(s.port, '3333'); await a.get('hi'); a.send({ t: 'get', i: 4 }); await a.get('got');
+  await new Promise((r) => setTimeout(r, 1900)); assert.equal(await health(), false);
+  rmdirSync(block); await s.close(); // stopping the server saves too
+  assert.deepEqual(JSON.parse(readFileSync(path.join(d, 'crews.json')))['3333'].crystals, [4]);
 });
