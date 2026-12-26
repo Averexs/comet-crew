@@ -51,6 +51,6 @@ export const FRIENDS = [
 // Players are named from these lists, so nobody can type a name into the game.
 export const NAME_A = ['Cosmic', 'Sunny', 'Speedy', 'Brave', 'Bouncy', 'Sparkly', 'Mighty', 'Giggly', 'Turbo', 'Fuzzy', 'Zippy', 'Lucky'];
 export const NAME_B = ['Fox', 'Otter', 'Panda', 'Dino', 'Tiger', 'Robot', 'Penguin', 'Dragon', 'Koala', 'Shark', 'Puppy', 'Owl'];
-export const COLORS = ['#ff6b57', '#ffc145', '#4fcf9b', '#45b7f0', '#f58ac0', '#f4f7ee'];
+export const COLORS = ['#ff6b57', '#ffc145', '#4fcf9b', '#45b7f0', '#f58ac0', '#f4f7ee', '#9b6bf2'];
 export const PICTURES = ['rocket', 'star', 'moon', 'cat', 'fish', 'flower', 'heart', 'tree', 'cake'];
 export const MAX_CREW = 8;

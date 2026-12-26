@@ -38,7 +38,7 @@ const sound = new Sound(); sound.on = store.get('sound', true); sound.talk = sto
 $('talk').checked = sound.talk; $('talk').onchange = (e) => { sound.talk = e.target.checked; store.set('talk', sound.talk); if (!sound.talk) window.speechSynthesis?.cancel(); };
 function drawMenu() {
   $('name').textContent = nameOf(you);
-  $('colors').replaceChildren(...COLORS.map((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', c); b.ariaLabel = ['Red', 'Yellow', 'Green', 'Blue', 'Pink', 'White'][i]; b.setAttribute('aria-pressed', i === you.c); b.onclick = () => { you.c = i; keep(); sound.click(); drawMenu(); $('colors').children[i].focus(); me?.recolor(); }; return b; }));
+  $('colors').replaceChildren(...COLORS.map((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', c); b.ariaLabel = ['Red', 'Yellow', 'Green', 'Blue', 'Pink', 'White', 'Purple'][i]; b.setAttribute('aria-pressed', i === you.c); b.onclick = () => { you.c = i; keep(); sound.click(); drawMenu(); $('colors').children[i].focus(); me?.recolor(); }; return b; }));
   $('code').replaceChildren(...[...code].map((d, i) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = PIC[PICTURES[d]]; b.ariaLabel = `Picture ${i + 1}: ${PICTURES[d]}. Change it`; b.onclick = () => { useCrew(code.slice(0, i) + ((+d + 1) % PICTURES.length) + code.slice(i + 1), true); sound.click(); drawMenu(); $('code').children[i].focus(); }; return b; }));
 }
 // an invite link pasted into a tab that already has the game open
