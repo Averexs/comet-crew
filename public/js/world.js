@@ -18,6 +18,8 @@ export const PLANETS = [
     hello: 'Frostbell is snowy and quiet.' },
   { key: 'jumbo', name: 'Jumbo', r: 250, pos: [2084, 80, -972], land: false, air: '#ffe0b8', music: 5,
     hello: 'Jumbo is a giant made of clouds. Sky whales live here!' },
+  { key: 'sun', name: 'the Sun', short: 'Sun', r: SUN_R, pos: [0, 0, 0], land: true, air: '#ff7a1a', music: 4,
+    hello: 'Real suns are much too hot to visit, but this one is friendly. Your suit keeps you cool!' },
 ];
 
 export const STATION = { key: 'lighthouse', name: 'Lighthouse', pos: [720, 110, 330], r: 45 };
@@ -29,6 +31,8 @@ export const JUMBO_RING = { inner: 330, outer: 520, tilt: 0.42 };
 export const PER_WORLD = 7, RING_N = 6, BELT_N = 5;
 export const LANDABLE = PLANETS.map((p, i) => (p.land ? i : -1)).filter((i) => i >= 0);
 export const CRYSTALS = LANDABLE.length * PER_WORLD + RING_N + BELT_N;
+// Crews save crystals and friends by number, so new ones always go at the end: worlds 0-6, rings, belt, then the Sun.
+export const SUN = 8;
 export const MILESTONES = [15, 30, 45, CRYSTALS];
 
 export const FRIENDS = [
@@ -40,6 +44,8 @@ export const FRIENDS = [
   { planet: 5, name: 'Lanternfly', fact: 'Lanternflies light up to say hello.' },
   { planet: 6, name: 'Snowhoot', fact: 'Snowhoots slide on their bellies.' },
   { planet: 7, name: 'Sky whale', fact: 'Sky whales sing to each other through the clouds.' },
+  { planet: 8, name: 'Sunmane', fact: 'Sunmanes have manes made of sunshine.' },
+  { planet: 8, name: 'Flarechick', fact: 'Flarechicks hatch from warm golden eggs.' },
 ];
 
 // Players are named from these lists, so nobody can type a name into the game.

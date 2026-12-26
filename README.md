@@ -1,6 +1,6 @@
 # Comet Crew
 
-A peaceful space exploration game for the browser that you play together. Fly between eight little worlds, land, walk around, make friends with the animals, and find 60 star crystals to relight the lighthouse in space.
+A peaceful space exploration game for the browser that you play together. Fly between eight little worlds and the Sun, land, walk around, make friends with the animals, and find 67 star crystals to relight the lighthouse in space.
 
 ![The start screen](docs/start.jpg)
 
@@ -81,7 +81,7 @@ It also works in a subfolder such as `example.com/comet/` if the proxy strips th
 | Space | Go super fast | Jump, hold to fly with the jetpack |
 | Shift | | Run |
 | E | Land, say hi, ring the bell | Say hi, fly, call your ship |
-| 1 to 9 | Fly to a place by itself | Take off and fly there |
+| 0 to 9 | Fly to a place by itself | Take off and fly there |
 | Q / F | Wave / fireworks | Wave / fireworks |
 | B, H, Esc | Friends book, show the keys, menu | Same |
 

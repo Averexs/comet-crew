@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { CRYSTALS } from '../public/js/world.js';
 import { startServer } from '../server/index.js';
 
 const dir = () => mkdtempSync(path.join(tmpdir(), 'comet-'));
@@ -50,7 +51,7 @@ test('bad messages are ignored and crews have a size limit', async () => {
   const s = await startServer({ port: 0, dataDir: dir() });
   try {
     const a = await player(s.port, '1111'); await a.get('hi'); const b = await player(s.port, '1111'); await b.get('hi'); await a.get('in');
-    a.ws.send('not json'); a.ws.send('null'); a.ws.send('[]'); for (const m of [{ t: 's', s: [1, 2] }, { t: 's', s: state(1e9) }, { t: 's', s: state('x') }, { t: 'get', i: -1 }, { t: 'get', i: 60 }, { t: 'get', i: '3' }, { t: 'do', k: '<b>' }, { t: 'pal', i: 99 }]) a.send(m);
+    a.ws.send('not json'); a.ws.send('null'); a.ws.send('[]'); for (const m of [{ t: 's', s: [1, 2] }, { t: 's', s: state(1e9) }, { t: 's', s: state('x') }, { t: 'get', i: -1 }, { t: 'get', i: CRYSTALS }, { t: 'get', i: '3' }, { t: 'do', k: '<b>' }, { t: 'pal', i: 99 }]) a.send(m);
     await b.none('s'); await b.none('got'); await b.none('do');
     a.send({ t: 'get', i: 3 }); assert.equal((await b.get('got')).i, 3);
     for (let i = 0; i < 6; i++) await (await player(s.port, '1111')).get('hi');

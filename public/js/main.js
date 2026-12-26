@@ -1,8 +1,8 @@
 import * as T from '../vendor/three.js';
-import { PLANETS, STATION, SPAWN, SUN_R, BELT, CRYSTALS, MILESTONES, PER_WORLD, RING_N, LANDABLE, FRIENDS, NAME_A, NAME_B, COLORS, PICTURES } from './world.js';
+import { PLANETS, STATION, SPAWN, SUN_R, SUN, BELT, CRYSTALS, MILESTONES, PER_WORLD, RING_N, LANDABLE, FRIENDS, NAME_A, NAME_B, COLORS, PICTURES } from './world.js';
 import { clamp, lerp, smooth, rng } from './noise.js';
 import { time, crystalMat, beamMat, Sparks } from './materials.js';
-import { Planet, PROPS } from './planets.js';
+import { Planet, PROPS, sunMat } from './planets.js';
 import { Ship, Astronaut, Lighthouse, CREATURES, Belt, starGeo, bakeSky, makeStars, makeSun, makeDust } from './models.js';
 import { Net } from './net.js';
 import { Sound } from './audio.js';
@@ -80,9 +80,11 @@ const crystals = []; // {pos, up, planet, size}
 const got = new Set(), pals = new Set(); let epoch = 0, level = 0;
 let crystalMesh, beamMesh;
 function buildCrystals() {
-  for (const i of LANDABLE) for (const d of planets[i].crystals) { const P = planets[i]; crystals.push({ pos: d.clone().multiplyScalar(P.ground(d) + 1.7).add(P.center), up: d.clone(), planet: i, size: 1 }); }
+  const world = (i) => { for (const d of planets[i].crystals) { const P = planets[i]; crystals.push({ pos: d.clone().multiplyScalar(P.ground(d) + 1.7).add(P.center), up: d.clone(), planet: i, size: 1 }); } };
+  LANDABLE.filter((i) => i !== SUN).forEach(world);
   for (const p of planets[7].ringSpots) crystals.push({ pos: p, up: Y, planet: 7, size: 5 });
   for (const p of belt.spots) crystals.push({ pos: p, up: Y, planet: -1, size: 5 });
+  world(SUN); // last, so crystals that crews already found keep their numbers
   crystalMesh = new T.InstancedMesh(starGeo(0.85, 0.42, 0.28, 0.12), crystalMat, CRYSTALS); beamMesh = new T.InstancedMesh(new T.CylinderGeometry(0.55, 0.75, 1, 10, 1, true).translate(0, 0.5, 0), beamMat, CRYSTALS);
   for (const m of [crystalMesh, beamMesh]) { m.frustumCulled = false; scene.add(m); } beamMesh.renderOrder = 4;
 }
@@ -183,7 +185,7 @@ addEventListener('keydown', (e) => {
   if (!playing || dialogOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.code; if (/^(Arrow|Space)/.test(k)) e.preventDefault();
   if (e.repeat) return; keys.add(k);
-  if (/^(Digit|Numpad)[1-9]$/.test(k)) goTo(k.slice(-1) - 1);
+  if (/^(Digit|Numpad)[0-9]$/.test(k)) goTo((+k.slice(-1) + 9) % 10);
   else if (k === 'KeyE' || k === 'Enter') { if (k === 'Enter' && document.activeElement?.tagName === 'BUTTON') return; act(); } else if (k === 'KeyQ') emote('wave'); else if (k === 'KeyF') emote('fire'); else if (k === 'KeyB') openBook(); else if (k === 'KeyH') { keysPinned = !!$('keys').classList.contains('off'); keysT = 0; } else if (k === 'Escape') showMenu(true);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -208,7 +210,7 @@ function controls() {
 }
 
 // ---------------------------------------------------------------- flying
-const avoid = () => [...planets.map((P) => ({ p: P.center, r: P.r * 1.35 + 14 })), { p: O, r: SUN_R + 110 }, { p: light.root.position, r: 62 }];
+const avoid = () => [...planets.map((P) => ({ p: P.center, r: P.r * 1.35 + 14 })), { p: light.root.position, r: 62 }];
 function steerAuto(dt) {
   const A = me.auto, S = me.ship; let stop = 8, face = null;
   if (A.kind === 'player') {
@@ -256,14 +258,13 @@ function fly(dt) {
   // soft bumpers: nothing in space can hurt the ship
   const bump = (p, r, msg) => { v2.copy(S.pos).sub(p); const l = v2.length(); if (l >= r) return false; v2.divideScalar(l || 1); S.pos.copy(p).addScaledVector(v2, r); const into = S.fwd.dot(v2) * Math.sign(me.speed || 1); if (into < -0.02) { S.fwd.addScaledVector(v2, -into * Math.min(1, dt * 5) * Math.sign(me.speed || 1)).normalize(); me.speed *= 1 - Math.min(0.9, dt * 1.5 * -into); } if (msg) tip(msg); return true; };
   bump(P.center, P.ground(rad) + (P.land ? 7 : 16));
-  bump(O, SUN_R + 75, 'Whoa, toasty! The sun is hot.');
   bump(light.root.position, 34);
   if (Math.abs(Math.hypot(S.pos.x, S.pos.z) - BELT.r) < 110 && Math.abs(S.pos.y) < 90) for (const r of belt.rocks) if (r.p.distanceToSquared(S.pos) < (r.r + 4) ** 2 && bump(r.p, r.r + 3.5) && !(me.bonk > time.value)) { me.bonk = time.value + 1; sound.boing(); }
   if (S.pos.length() > 3700) { S.pos.setLength(3700); tip("That's the edge of the map. Let's turn around!"); }
   look(S.fwd, S.up, S.quat);
   me.power = clamp(Math.abs(me.speed) / 200, 0, 1.6) + (want > 5 ? 0.25 : 0);
   // visiting a world for the first time
-  const vis = h < P.r * 1.2 ? P.index : -1; if (vis !== me.planet) { me.planet = vis; if (vis >= 0) { sound.key = P.music; if (!me.met?.has(vis)) { (me.met ||= new Set()).add(vis); toast(thumbs[vis], P.name, P.hello); } } else sound.key = 0; }
+  const vis = h < P.r * 1.2 ? P.index : -1; if (vis !== me.planet) { me.planet = vis; if (vis >= 0) { sound.key = P.music; if (!me.met?.has(vis)) { (me.met ||= new Set()).add(vis); toast(thumbs[vis], P.short || P.name, P.hello, 7); } } else sound.key = 0; }
 }
 function land(P, dir) {
   me.auto = null; const S = me.ship, spot = P.dryNear(dir || v1.copy(S.pos).sub(P.center).normalize().clone(), Math.random, 1.2, 0.16, 3.5);
@@ -311,7 +312,7 @@ function walk(dt) {
   if (r <= g || (F.ground && r - g < 0.6 && F.vr <= 0)) {
     if (!F.ground && F.vr < -7) { sound.thud(); v4.copy(next).multiplyScalar(g + 0.1).add(P.center); sparks.burst(v4, 8, 4, DUSTY, 0.6, 0.8); }
     r = g > r ? Math.max(g - 0.7, lerp(r, g, Math.min(1, dt * 16))) : g; F.vr = 0; F.ground = true; F.fuel = 1;
-    if (wet && P.look.sea.lava) { F.vr = 17; F.ground = false; sound.boing(); v4.copy(next).multiplyScalar(g).add(P.center); sparks.burst(v4, 26, 10, WARM, 0.8, 1); tip('Boing! The lava is bouncy.'); }
+    if (wet && P.look.sea.lava) { F.vr = 17; F.ground = false; sound.boing(); v4.copy(next).multiplyScalar(g).add(P.center); sparks.burst(v4, 26, 10, WARM, 0.8, 1); tip(P.index === SUN ? 'Boing! The sunshine pools are bouncy.' : 'Boing! The lava is bouncy.'); }
   } else F.ground = false;
   F.pos.copy(next).multiplyScalar(r).add(P.center); F.up.copy(next); flat(F.fwd, next); look(F.fwd, next, F.quat);
   F.stepT = (F.stepT || 0) + Math.abs(F.v) * dt; if (F.ground && F.stepT > 3.1) { F.stepT = 0; sound.step(wet); if (wet) { v4.copy(F.pos); sparks.burst(v4, 5, 3, [new T.Color('#bfeaff')], 0.5, 0.5); } }
@@ -364,7 +365,7 @@ function show(p, k) {
 }
 
 // ---------------------------------------------------------------- traveling with the number keys or the dock
-const PLACES = [...PLANETS.map((p, i) => ({ planet: i, name: p.name })).filter((p) => p.planet !== 1), { planet: 1, name: 'Button' }, { station: true, name: STATION.name }];
+const PLACES = [...PLANETS.map((p, i) => ({ planet: i, name: p.name })).filter((p) => p.planet !== 1 && p.planet !== SUN), { planet: 1, name: 'Button' }, { station: true, name: STATION.name }, { planet: SUN, name: 'the Sun', short: 'Sun' }];
 function goTo(i) {
   const D = PLACES[i]; if (!D || !playing) return; if (me.mode === 'land' || me.mode === 'lift') return;
   if (me.mode === 'foot') { if (D.planet === me.P.index) { toast(thumbs[D.planet], `You're on ${D.name}`); return; } me.call = null; lift(i); return; }
@@ -423,7 +424,7 @@ function makePictures() { // little portraits for the dock and the friends book,
   const snap = (col) => { renderer.setClearColor(col, 1); renderer.render(scene, c); const o = document.createElement('canvas'); o.width = o.height = size; const x = o.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, 0, 0, size, size); return o; };
   const hide = [stars, dust, sun, sparks.points]; hide.forEach((h) => { h.visible = false; });
   for (const P of planets) {
-    const d = P.r / Math.sin(0.262) * (P.land ? 1.16 : 1.35), dir = v1.copy(P.center).normalize().multiplyScalar(-1).applyAxisAngle(Y, 0.6); dir.y += 0.25; c.near = d * 0.4; c.far = d * 1.9; c.position.copy(P.center).addScaledVector(dir.normalize(), d); c.lookAt(P.center); c.updateProjectionMatrix(); c.updateMatrixWorld(); P.lod(c.position); if (P.land) P.detail.visible = false;
+    const d = P.r / Math.sin(0.262) * (P.land ? 1.16 : 1.35), dir = v1.copy(P.center).normalize().multiplyScalar(-1).applyAxisAngle(Y, 0.6); if (P.index === SUN) dir.set(-1, 0, 0.4); dir.y += 0.25; c.near = d * 0.4; c.far = d * 1.9; c.position.copy(P.center).addScaledVector(dir.normalize(), d); c.lookAt(P.center); c.updateProjectionMatrix(); c.updateMatrixWorld(); P.lod(c.position); if (P.land) P.detail.visible = false;
     thumbs.push(snap('#0f3443')); 
   }
   c.near = 20; c.far = 400; c.position.copy(light.root.position).add(v1.set(-150, 40, 60)); c.lookAt(light.root.position); c.updateProjectionMatrix(); stationPic = snap('#0f3443');
@@ -432,7 +433,7 @@ function makePictures() { // little portraits for the dock and the friends book,
   hide.forEach((h) => { h.visible = true; }); scene.background = bg; renderer.setClearColor('#000000', 1);
 }
 function buildDock() {
-  $('dock').replaceChildren(...PLACES.map((D, i) => { const b = document.createElement('button'), n = document.createElement('b'), l = document.createElement('span'); n.textContent = i + 1; l.className = 'left'; b.append(n, D.station ? stationPic : thumbs[D.planet], D.name, l); b.onclick = () => { goTo(i); b.blur(); }; return b; }));
+  $('dock').replaceChildren(...PLACES.map((D, i) => { const b = document.createElement('button'), n = document.createElement('b'), l = document.createElement('span'); n.textContent = (i + 1) % 10; l.className = 'left'; b.append(n, D.station ? stationPic : thumbs[D.planet], D.short || D.name, l); b.onclick = () => { goTo(i); b.blur(); }; return b; }));
 }
 function openBook() {
   $('bookNote').textContent = pals.size === FRIENDS.length ? 'You met everyone. What a friendly crew!' : `You have met ${pals.size} of ${FRIENDS.length}. Walk up to an animal and press E to say hi.`;
@@ -443,7 +444,7 @@ document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.c
 const drawSound = () => $('soundBtn').classList.toggle('mute', !sound.on); $('soundBtn').onclick = (e) => { sound.set(!sound.on); store.set('sound', sound.on); drawSound(); e.currentTarget.blur(); }; drawSound();
 let keysT = 0, keysPinned = false, keysMode = ''; const keysSeen = {};
 function showKeys(mode) {
-  keysMode = mode; const L = mode === 'foot' ? [['W', 'Walk (or hold the mouse button)'], ['A D', 'Turn'], ['Space', 'Jump, hold to fly'], ['Shift', 'Run'], ['Right drag', 'Look around (or hold C)'], ['Q', 'Wave'], ['F', 'Fireworks']] : [['Mouse', 'Steer'], ['W', 'Go (or hold the mouse button)'], ['Space', 'Go super fast'], ['S', 'Back up'], ['Right drag', 'Look around (or hold C)'], ['1 – 9', 'Fly to a place'], ['F', 'Fireworks']];
+  keysMode = mode; const L = mode === 'foot' ? [['W', 'Walk (or hold the mouse button)'], ['A D', 'Turn'], ['Space', 'Jump, hold to fly'], ['Shift', 'Run'], ['Right drag', 'Look around (or hold C)'], ['Q', 'Wave'], ['F', 'Fireworks']] : [['Mouse', 'Steer'], ['W', 'Go (or hold the mouse button)'], ['Space', 'Go super fast'], ['S', 'Back up'], ['Right drag', 'Look around (or hold C)'], ['0 – 9', 'Fly to a place'], ['F', 'Fireworks']];
   $('keys').innerHTML = L.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('') + '<p>H shows or hides this</p>'; if (!keysSeen[mode]) { keysSeen[mode] = 1; keysT = 26; }
 }
 function drawCrew() {
@@ -464,7 +465,7 @@ function drawMarks() {
   const foot = me.mode === 'foot', from = foot ? me.foot.pos : me.ship.pos; if (foot && !me.call) mark('ship', v4.copy(me.ship.pos).addScaledVector(me.ship.up, 4).clone(), 'Your ship', COLORS[you.c], 'rocket', 10, 14);
   let b = -1, bd = foot ? 1e9 : 700; crystals.forEach((c, i) => { if (got.has(i) || (foot ? c.planet !== me.P.index : c.size === 1)) return; const d = c.pos.distanceTo(from); if (d < bd) { bd = d; b = i; } });
   if (b >= 0 && me.mode !== 'land' && me.mode !== 'lift') mark('crystal', crystals[b].pos, `${Math.round(bd)} steps`.replace('steps', foot ? 'steps' : 'away'), null, 'crystal', 34, foot ? 7 : 40);
-  if (me.mode === 'ship') for (const P of planets) { const d = P.center.distanceTo(cam.position); if (d > P.r * 3 && !(me.auto?.i >= 0 && PLACES[me.auto.i].planet !== P.index)) { v2.copy(P.center).applyMatrix4(cam.matrixWorldInverse); v1.copy(P.center).project(cam); if (v2.z < 0 && Math.abs(v1.x) < 0.9 && v1.y < 0.85 && v1.y > -0.3) { const px = (P.r * 1.25 / (d * Math.tan(cam.fov * 0.00873))) * innerHeight / 2; mark('w' + P.index, P.center, P.name, '#a9cdd4', null, -px - 14); marks['w' + P.index].firstChild.hidden = true; } } }
+  if (me.mode === 'ship') for (const P of planets) { const d = P.center.distanceTo(cam.position); if (d > P.r * 3 && !(me.auto?.i >= 0 && PLACES[me.auto.i].planet !== P.index)) { v2.copy(P.center).applyMatrix4(cam.matrixWorldInverse); v1.copy(P.center).project(cam); if (v2.z < 0 && Math.abs(v1.x) < 0.9 && v1.y < 0.85 && v1.y > -0.3) { const px = (P.r * 1.25 / (d * Math.tan(cam.fov * 0.00873))) * innerHeight / 2; mark('w' + P.index, P.center, P.short || P.name, '#a9cdd4', null, -px - 14); marks['w' + P.index].firstChild.hidden = true; } } }
   for (const k in marks) if (marks[k].seen !== frame) { marks[k].remove(); delete marks[k]; }
 }
 
@@ -541,7 +542,8 @@ function step(dt) {
   }
   for (const P of planets) P.lod(cam.position);
   // sunlight and shadows follow the player
-  const f = me.mode === 'foot' ? me.foot.pos : me.ship.pos, d = v1.copy(f).normalize().multiplyScalar(-1), [P, h] = nearest(f), texel = 96 / 2048;
+  const f = me.mode === 'foot' ? me.foot.pos : me.ship.pos, onSun = f.length() < SUN_R + 120, d = v1.copy(f).normalize().multiplyScalar(onSun ? 1 : -1), [P, h] = nearest(f), texel = 96 / 2048;
+  sun.halo.material.uniforms.uOn.value = smooth(SUN_R * 1.25, SUN_R * 2.2, cam.position.length()); if (me.mode === 'foot' && me.foot.ground) sunMat.uniforms.uMe.value.copy(me.foot.pos); else sunMat.uniforms.uMe.value.set(1e5, 0, 0);
   look(v2.copy(d).multiplyScalar(-1), Y, q1); v3.copy(f).applyQuaternion(q1.invert()); v3.x = Math.round(v3.x / texel) * texel; v3.y = Math.round(v3.y / texel) * texel; v3.applyQuaternion(q1.invert());
   sunLight.target.position.copy(v3); sunLight.position.copy(v3).addScaledVector(d, 160); sunLight.target.updateMatrixWorld();
   const night = h < P.r ? smooth(0.25, -0.2, v2.copy(f).sub(P.center).normalize().dot(d)) : 0; ambient.intensity = 0.75 + night * 1.1; dust.material.uniforms.uOn.value = smooth(20, 90, h); sparks.flush();

@@ -153,6 +153,19 @@ export const CREATURES = [
     const tail = new T.Group(); tail.position.set(0, 0.3, 8); tail.add(mesh([ball(2, 0, 0, 1.4, top, { s: [0.8, 0.7, 2] }), ball(2.4, -2.4, 0.2, 5, top, { s: [1.3, 0.16, 0.7], rot: [0, 0.4, 0] }), ball(2.4, 2.4, 0.2, 5, top, { s: [1.3, 0.16, 0.7], rot: [0, -0.4, 0] })], { cast: false })); b.add(tail);
     return { g, r: 14, voice: 150, whale: 1, move: (t, h) => { fins.forEach((e, i) => { e.rotation.z = (i ? 1 : -1) * Math.sin(t * 1.3) * 0.4; }); tail.rotation.x = Math.sin(t * 1.3 + 1) * 0.3; b.position.y = Math.sin(t * 1.3) * 1.2; b.rotation.z = h ? t * 2.2 : 0; } };
   },
+  () => { // Sunmane
+    const g = new T.Group(); g.add(mesh([ball(0.62, 0, 0.95, 0.35, '#ffc247', { s: [1, 0.92, 1.3] }), ball(0.4, 0, 0.82, 0.05, '#fff0c4', { s: [1, 0.9, 1.1] }), ...[-1, 1].flatMap((s) => [ball(0.2, s * 0.36, 0.25, -0.15, '#f5ad33', { s: [1, 1.5, 1.1] }), ball(0.2, s * 0.36, 0.25, 0.85, '#f5ad33', { s: [1, 1.5, 1.1] })])]));
+    const head = new T.Group(); head.position.set(0, 1.55, -0.6); head.add(mesh([ball(0.56, 0, 0, -0.1, '#ffcf5e'), ball(0.25, 0, -0.16, -0.56, '#fff0c4', { s: [1.25, 0.85, 0.9] }), ball(0.1, 0, -0.04, -0.8, '#a8401c', { seg: 8, s: [1.3, 0.8, 0.8] }), ...eyes(0.24, 0.14, -0.58, 0.13), ...cheeks(0.42, -0.1, -0.5), ball(0.17, -0.42, 0.5, -0.12, '#ffcf5e', { seg: 9 }), ball(0.17, 0.42, 0.5, -0.12, '#ffcf5e', { seg: 9 })])); g.add(head);
+    const mane = new T.Group(); mane.position.z = 0.12; const tufts = []; for (let i = 0; i < 12; i++) { const a = i * 0.5236; tufts.push(ball(0.3, Math.cos(a) * 0.62, Math.sin(a) * 0.62, 0, i % 2 ? '#ff6a1f' : '#ff9a2e', { s: [1, 1, 0.75], glow: 0.55, seg: 10 }), ball(0.17, Math.cos(a + 0.26) * 0.9, Math.sin(a + 0.26) * 0.9, 0.06, '#ffe071', { glow: 1, seg: 8 })); } mane.add(mesh(tufts)); head.add(mane);
+    const tail = new T.Group(); tail.position.set(0, 1.15, 1.1); tail.add(mesh([rod(0.06, 0.08, 0.9, 0, 0.4, 0.15, '#f5ad33', { seg: 7, rot: [0.35, 0, 0] }), ball(0.2, 0, 0.95, 0.32, '#ff6a1f', { s: [1, 1.5, 1], glow: 0.8, seg: 10 })])); g.add(tail);
+    return { g, r: 1.3, voice: 330, move: (t, h) => { hop(g, t, h ? 0.9 : 0.12, h ? 5 : 5.5); mane.rotation.z = Math.sin(t * 1.2) * 0.25 + (h ? t * 3 : 0); const k = 1 + Math.sin(t * 5) * 0.05; mane.scale.set(k, k, 1); head.rotation.z = Math.sin(t * 1.7) * 0.08; tail.rotation.z = Math.sin(t * (h ? 12 : 4)) * 0.5; } };
+  },
+  () => { // Flarechick
+    const g = new T.Group(); g.add(mesh([ball(0.7, 0, 0.8, 0, '#ffe071', { s: [1, 1, 1.05], glow: 0.12 }), ball(0.46, 0, 0.66, -0.34, '#fff6d0'), ...eyes(0.27, 1, -0.58, 0.15), ...cheeks(0.46, 0.8, -0.55), paint(new T.ConeGeometry(0.13, 0.32, 8).rotateX(-1.571).translate(0, 0.86, -0.82), '#ff7a2e'), ball(0.17, -0.25, 0.07, -0.2, '#ff7a2e', { s: [1, 0.4, 1.5], seg: 9 }), ball(0.17, 0.25, 0.07, -0.2, '#ff7a2e', { s: [1, 0.4, 1.5], seg: 9 })]));
+    const fire = [[0, 1.4, -0.1, 0.17], [-0.16, 1.36, 0.06, 0.13], [0.16, 1.36, 0.06, 0.13], [0, 0.95, 0.72, 0.18], [-0.2, 0.88, 0.68, 0.14], [0.2, 0.88, 0.68, 0.14]].map(([x, y, z, r], i) => { const e = new T.Group(); e.position.set(x, y, z); if (i > 2) e.rotation.x = 0.9; e.add(mesh([ball(r, 0, r * 1.5, 0, i % 3 ? '#ff8a2e' : '#ff5a1f', { s: [1, 2.3, 1], glow: 0.9, seg: 9 })], { cast: false })); g.add(e); return e; });
+    const w = [-1, 1].map((s) => { const e = new T.Group(); e.position.set(s * 0.62, 0.95, 0.05); e.add(mesh([ball(0.3, s * 0.1, -0.18, 0.05, '#ffb63d', { s: [0.5, 1.15, 1.2], glow: 0.2 })])); g.add(e); return e; });
+    return { g, r: 0.9, voice: 1250, move: (t, h) => { hop(g, t, h ? 1.8 : 0.35, h ? 4.5 : 6); w.forEach((e, i) => { e.rotation.z = (i ? 1 : -1) * (h ? 0.4 + Math.abs(Math.sin(t * 20)) * 1.4 : 0.1 + Math.abs(Math.sin(t * 6)) * 0.25); }); fire.forEach((e, i) => { e.scale.y = 1 + Math.sin(t * 9 + i * 1.7) * 0.22; }); } };
+  },
 ];
 
 // ---- asteroid belt ----
@@ -191,15 +204,11 @@ export function makeStars() {
   m.frustumCulled = false; m.renderOrder = -1; return m;
 }
 export function makeSun() {
-  const g = new T.Group();
-  g.add(new T.Mesh(new T.SphereGeometry(SUN_R, 64, 40), new T.ShaderMaterial({ uniforms: { uTime: time }, vertexShader: WORLD_VERT,
-    fragmentShader: `uniform float uTime; varying vec3 vW; varying vec3 vN; varying vec3 vL; ${GLSL_NOISE}
-    void main(){ vec3 p=normalize(vL)*5.; float t=uTime*.05; vec3 w=vec3(fbm3(p+t),fbm3(p*1.3-t),fbm3(p+5.)); float n=fbm3(p*1.6+w*2.4+t); float f=dot(vN,normalize(cameraPosition-vW));
-    vec3 c=mix(vec3(1.,.26,.03),vec3(1.,.62,.14),smoothstep(.3,.6,n)); c=mix(c,vec3(1.,.93,.62),smoothstep(.55,.8,n)); gl_FragColor=vec4(c*(1.15+pow(1.-max(0.,f),2.)*.9),1.); }` })));
-  const halo = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ uniforms: { uTime: time }, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+  const g = new T.Group(); // just the glow: the Sun itself is a world now, in planets.js
+  const halo = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({ uniforms: { uTime: time, uOn: { value: 1 } }, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
     vertexShader: `varying vec2 vU; void main(){ vU=uv*2.-1.; vec4 c=viewMatrix*vec4(0.,0.,0.,1.); c.xy+=vU*${(SUN_R * 5).toFixed(1)}; gl_Position=projectionMatrix*c; }`,
-    fragmentShader: `uniform float uTime; varying vec2 vU; ${GLSL_NOISE} void main(){ float d=length(vU); float a=atan(vU.y,vU.x); float r=vn(vec3(cos(a)*3.,sin(a)*3.,uTime*.12)); float g=pow(max(0.,1.-d),3.2)*(.55+.5*r)*smoothstep(.12,.21,d); gl_FragColor=vec4(vec3(1.,.55,.2)*g,g); }` }));
-  halo.frustumCulled = false; halo.renderOrder = 3; g.add(halo); return g;
+    fragmentShader: `uniform float uTime,uOn; varying vec2 vU; ${GLSL_NOISE} void main(){ float d=length(vU); float a=atan(vU.y,vU.x); float r=vn(vec3(cos(a)*3.,sin(a)*3.,uTime*.12)); float g=pow(max(0.,1.-d),3.2)*(.55+.5*r)*smoothstep(.12,.21,d)*uOn; gl_FragColor=vec4(vec3(1.,.55,.2)*g,g); }` }));
+  halo.frustumCulled = false; halo.renderOrder = 3; g.add(halo); g.halo = halo; return g;
 }
 export function makeDust() {
   const n = 420, L = 160, rand = rng(4), p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = rand() * L;

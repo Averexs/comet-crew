@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js';
-import { PLANETS, PER_WORLD, JUMBO_RING, RING_N } from './world.js';
+import { PLANETS, PER_WORLD, JUMBO_RING, RING_N, SUN } from './world.js';
 import { makeNoise, rng, clamp, lerp, smooth, GLSL_NOISE } from './noise.js';
 import { time, patch, solid, WORLD_VERT, paint, merge, ball, rod } from './materials.js';
 
@@ -70,6 +70,11 @@ const LOOKS = {
     sea: { a: '#4dffd8', b: '#0a8f8a', foam: '#d8fff0', glow: 1 }, spots: 1, dark: 0.45,
     props: [['mushroom', 170, 1.4, 12], ['glowGrass', 900, 1.2, 10], ['glowBulb', 140, 1.2, 11], ['rock', 30, 1, 12]],
   },
+  sun: {
+    h: (x, y, z, N) => shore(N.fbm(x * 1.7, y * 1.7, z * 1.7, 3) * 26 + 3, 0.6) + (0.5 + 0.5 * N.n(x * 7, y * 7, z * 7)) * 1.2,
+    ramp: [[-5, '#ffd76a'], [10, '#ff9a2e']], cliff: '#e8641c', sea: { a: '#fff2a8', b: '#ffa62b', foam: '#ffffff', lava: 1, sun: 1 }, plasma: 1,
+    props: [['sunflower', 260, 1.3, 14], ['flameTree', 170, 1.4, 14], ['sunSpire', 70, 1.2, 14], ['sunTuft', 1300, 1.1, 14]],
+  },
   frostbell: {
     h: (x, y, z, N) => {
       const e = N.fbm(x * 1.4, y * 1.4, z * 1.4, 5) * 30 + 2.5;
@@ -109,6 +114,10 @@ const PROPS = {
   glowBulb: { size: [0.5, 1.2], make: () => { const l = []; for (let i = 0; i < 4; i++) { const a = i * 1.57, r = 0.4 + (i % 2) * 0.2; l.push(rod(0.04, 0.06, 1 + i * 0.3, Math.cos(a) * r, 0.5 + i * 0.15, Math.sin(a) * r, '#3f8f7f', { seg: 5 }), ball(0.25, Math.cos(a) * r, 1.05 + i * 0.3, Math.sin(a) * r, '#ffb56b', { seg: 10, glow: 1.1 })); } return merge(l); } },
   pine: { solid: 0.6, size: [0.8, 1.7], make: () => merge([rod(0.22, 0.3, 1.2, 0, 0.5, 0, '#6d5348'), cone(1.7, 2, 1.8, '#2f7a6a', { sway: 0.003 }), cone(1.35, 0.7, 2.6, '#ffffff', { sway: 0.003 }), cone(1.35, 1.8, 3.1, '#368573', { sway: 0.003 }), cone(1.0, 0.6, 3.8, '#ffffff', { sway: 0.003 }), cone(0.95, 1.5, 4.3, '#3f927d', { sway: 0.003 }), cone(0.62, 0.8, 4.9, '#ffffff', { sway: 0.003 })]) },
   iceSpike: { solid: 0.7, size: [0.5, 1.7], make: () => merge([paint(new T.ConeGeometry(0.55, 3.6, 6).toNonIndexed().translate(0, 1.5, 0), '#a6e6fa', 0.28), paint(new T.ConeGeometry(0.38, 2.3, 6).toNonIndexed().rotateZ(-0.45).translate(0.7, 0.8, 0), '#d3f4ff', 0.25), paint(new T.ConeGeometry(0.34, 2, 6).toNonIndexed().rotateX(0.5).translate(-0.2, 0.7, 0.6), '#8fd8f2', 0.28)]) },
+  sunflower: { size: [0.8, 1.7], make: () => { const l = [rod(0.06, 0.08, 1.9, 0, 0.95, 0, '#c9a233', { seg: 6, sway: 0.03 })]; for (let i = 0; i < 11; i++) { const a = i * 0.5712; l.push(ball(0.2, Math.cos(a) * 0.42, 2 + Math.sin(a) * 0.42, 0, i % 2 ? '#fff0a0' : '#ffd23f', { s: [1, 1, 0.4], seg: 8, glow: 0.5, sway: 0.03 })); } l.push(ball(0.33, 0, 2, 0, '#a8401c', { s: [1, 1, 0.55], sway: 0.03 })); return merge(l); } },
+  flameTree: { solid: 0.6, size: [0.8, 1.6], make: () => { const flame = (r, h, y, c, glow) => { const p = []; for (let i = 0; i <= 10; i++) { const t = i / 10; p.push(new T.Vector2(Math.sin(Math.PI * Math.pow(t, 0.62)) * r, t * h)); } return paint(new T.LatheGeometry(p, 16).translate(0, y, 0), c, glow, 0.004); }; return merge([rod(0.2, 0.34, 1.8, 0, 0.8, 0, '#a5441c'), flame(1.5, 4.2, 1.3, '#f0561d', 0.25), flame(1, 2.4, 1.1, '#ffb02e', 0.5), ball(0.24, 1.35, 2.6, 0.3, '#fff0a0', { glow: 0.8, seg: 8, sway: 0.004 }), ball(0.2, -1.1, 3.3, -0.6, '#fff0a0', { glow: 0.8, seg: 8, sway: 0.004 }), ball(0.2, 0.1, 2.2, 1.5, '#fff0a0', { glow: 0.8, seg: 8, sway: 0.004 })]); } },
+  sunSpire: { solid: 0.8, size: [0.7, 1.7], make: () => merge([paint(new T.ConeGeometry(0.6, 4, 5).toNonIndexed().translate(0, 1.7, 0), '#ffe27a', 0.5), paint(new T.ConeGeometry(0.4, 2.4, 5).toNonIndexed().rotateZ(-0.45).translate(0.75, 0.9, 0), '#ff9d7a', 0.45), paint(new T.ConeGeometry(0.34, 2, 5).toNonIndexed().rotateX(0.5).translate(-0.3, 0.7, 0.6), '#fff4c0', 0.5)]) },
+  sunTuft: { size: [0.6, 1.3], flat: 1, make: () => merge([cone(0.09, 0.8, 0.4, '#ffe071', { seg: 4, sway: 0.18, glow: 0.35 }), cone(0.08, 0.55, 0.28, '#ffb63d', { seg: 4, x: 0.18, sway: 0.18, glow: 0.3 }), cone(0.08, 0.65, 0.3, '#ffcf52', { seg: 4, x: -0.12, z: 0.14, sway: 0.18, glow: 0.3 })]) },
   snowball: { size: [0.3, 0.9], make: () => ball(1, 0, 0.3, 0, '#ffffff', { s: [1.2, 0.7, 1] }) },
 };
 
@@ -140,12 +149,25 @@ const terrainMat = (L, air) => patch(new T.MeshLambertMaterial({ vertexColors: t
     float far = smoothstep(40.,300.,length(vViewPosition)); outgoingLight = mix(outgoingLight, uAir*(.1+sunny), rm*far*.75);` : '',
 });
 
+// The Sun's glowing ground. It lights itself, so instead of real shadows it gets a soft dark patch under your feet (uMe).
+export const sunMat = new T.ShaderMaterial({
+  uniforms: { uTime: time, uMe: { value: V(1e5, 0, 0) } },
+  vertexShader: `attribute float high; varying float vH; varying vec3 vL; varying vec3 vN; void main(){ vH=high; vL=position; vN=normal; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
+  fragmentShader: `uniform float uTime; uniform vec3 uMe; varying float vH; varying vec3 vL; varying vec3 vN; ${GLSL_NOISE}
+  void main(){ vec3 up=normalize(vL), p=up*5.; float t=uTime*.05, far=smoothstep(30.,420.,distance(cameraPosition,vL));
+    vec3 w=vec3(fbm3(p+t),fbm3(p*1.3-t),fbm3(p+5.)); float n=fbm3(p*1.6+w*2.4+t);
+    vec3 c=mix(vec3(1.,.26,.03),vec3(1.,.62,.14),smoothstep(.3,.6,n)); c=mix(c,vec3(1.,.93,.62),smoothstep(.55,.8,n));
+    vec3 g=mix(vec3(.5,.035,.004),vec3(.95,.2,.012),smoothstep(-.5,8.,vH+n*5.)); float d=fbm3(vL*.32+vec3(0.,uTime*.12,0.)); g*=.7+.55*d; float vein=1.-abs(fbm3(vL*.15+w*1.2+vec3(uTime*.03))*2.-.94); g+=vec3(1.,.42,.05)*pow(max(0.,vein),9.)*.55+vec3(1.,.75,.3)*pow(max(0.,vein),40.)*1.3;
+    g*=.42+.58*smoothstep(.55,1.,dot(normalize(vN),up)); g*=1.-.55*smoothstep(1.7,.2,distance(vL,uMe));
+    float rim=pow(1.-max(0.,dot(up,normalize(cameraPosition-vL))),2.); gl_FragColor=vec4(mix(g,c*c*(1.05+rim*.9),far),1.); }`,
+});
+
 const seaMat = (s, air) => new T.ShaderMaterial({
-  uniforms: { uTime: time, uA: { value: col(s.a) }, uB: { value: col(s.b) }, uF: { value: col(s.foam) }, uAir: { value: col(air) }, uLava: { value: s.lava || 0 }, uIce: { value: s.ice || 0 }, uGlow: { value: s.glow || 0 } },
+  uniforms: { uTime: time, uA: { value: col(s.a) }, uB: { value: col(s.b) }, uF: { value: col(s.foam) }, uAir: { value: col(air) }, uLava: { value: s.lava || 0 }, uIce: { value: s.ice || 0 }, uGlow: { value: s.glow || 0 }, uSun: { value: s.sun || 0 } },
   transparent: true,
   vertexShader: `attribute float deep; varying float vD; varying vec3 vW; varying vec3 vN; varying vec3 vL;
   void main(){ vD=deep; vL=position; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform float uTime,uLava,uIce,uGlow; uniform vec3 uA,uB,uF,uAir; varying float vD; varying vec3 vW; varying vec3 vN; varying vec3 vL; ${GLSL_NOISE}
+  fragmentShader: `uniform float uTime,uLava,uIce,uGlow,uSun; uniform vec3 uA,uB,uF,uAir; varying float vD; varying vec3 vW; varying vec3 vN; varying vec3 vL; ${GLSL_NOISE}
   void main(){
     float dist=distance(cameraPosition,vW), t=uTime*(1.-uIce)*(1.-.6*uLava), fine=1.-smoothstep(60.,260.,dist);
     vec3 q=vL*.5; float e=.12; vec3 dr=vec3(t*.35,t*.22,-t*.28);
@@ -155,6 +177,7 @@ const seaMat = (s, air) => new T.ShaderMaterial({
     vec3 c=mix(uA,uB,smoothstep(0.,6.,vD));
     float fr=pow(1.-max(0.,dot(N,V)),4.);
     float foam=smoothstep(.62,.74,sin(vD*4.2-t*1.6+n0*3.)*.5+.5)*smoothstep(2.4,.2,vD)+smoothstep(.35,.1,vD);
+    if(uSun>.5){ c=mix(vec3(1.,.5,.08),vec3(1.,.86,.42),smoothstep(.45,1.,n0))*mix(.95,1.35,smoothstep(40.,400.,dist)); c+=vec3(1.,.9,.6)*foam*.3; gl_FragColor=vec4(c,1.); return; }
     if(uLava>.5){ float cr=smoothstep(.55,.95,n0); c=mix(uB*1.3,uA*1.7,cr); c=mix(c,vec3(.24,.06,.05),smoothstep(.62,.35,vn(vL*.22+dr*.3))*.75); c+=uF*foam*.35; gl_FragColor=vec4(c,1.); return; }
     float crack=smoothstep(.965,.995,1.-abs(vn(vL*.35)*2.-1.))*uIce;
     c=mix(c,uF,clamp(foam*(1.-uIce)+crack*.7,0.,1.)*.85);
@@ -172,10 +195,10 @@ const airMat = (r, R, color, dark) => new T.ShaderMaterial({
   void main(){ vec3 o=cameraPosition-uP, d=normalize(vW-cameraPosition); float b=dot(o,d);
     float disc=b*b-dot(o,o)+uO*uO; if(disc<0.) discard; float s=sqrt(disc), t0=max(0.,-b-s), t1=-b+s;
     float g=b*b-dot(o,o)+uR*uR; if(g>0.&&-b-sqrt(g)>0.) t1=min(t1,-b-sqrt(g));
-    float dens=0.; float st=(t1-t0)/6.; vec3 S=normalize(-uP); float lit=0.;
-    for(int i=0;i<6;i++){ vec3 p=o+d*(t0+st*(float(i)+.5)); float h=max(0.,(length(p)-uR)/(uO-uR)); float a=exp(-h*4.5)*(1.-h)*st; dens+=a; lit+=a*smoothstep(-.35,.4,dot(normalize(p),S)); }
+    float dens=0.; float st=(t1-t0)/6.; float self=step(length(uP),1.); vec3 S=self>.5?vec3(0.):normalize(-uP); float lit=0.;
+    for(int i=0;i<6;i++){ vec3 p=o+d*(t0+st*(float(i)+.5)); float h=max(0.,(length(p)-uR)/(uO-uR)); float a=exp(-h*4.5)*(1.-h)*st; dens+=a; lit+=a*max(self*.62,smoothstep(-.35,.4,dot(normalize(p),S))*(1.-self)); }
     lit/=max(dens,1e-4); float a=1.-exp(-dens/(uO-uR)*2.9);
-    float mie=pow(max(0.,dot(d,normalize(-cameraPosition))),24.)*.6;
+    float mie=pow(max(0.,dot(d,normalize(-cameraPosition))),24.)*.6*(1.-self);
     vec3 warm=mix(vec3(1.,.55,.35),vec3(1.),smoothstep(.15,.75,lit));
     vec3 c=uC*warm*(.05+lit*.95*(1.-uDark))+vec3(1.,.85,.6)*mie*lit; gl_FragColor=vec4(c,a*(.3+.7*lit)*(1.-uDark*.45)); }`,
 });
@@ -213,8 +236,8 @@ export class Planet {
       g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('normal', new T.BufferAttribute(nor, 3)); g.setAttribute('color', new T.BufferAttribute(clr, 3)); g.setAttribute('high', new T.BufferAttribute(high, 1));
       return g;
     };
-    const mat = terrainMat(L, this.air);
-    this.near = new T.Mesh(make(this.r < 60 ? 56 : 92), mat); this.near.receiveShadow = true;
+    const mat = L.plasma ? sunMat : terrainMat(L, this.air);
+    this.near = new T.Mesh(make(this.r < 60 ? 56 : this.r > 120 ? 112 : 92), mat); this.near.receiveShadow = true;
     this.far = new T.Mesh(make(30), mat); this.group.add(this.near, this.far);
     if (L.sea) {
       const src = this.near.geometry, n = src.attributes.high.count, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), deep = new Float32Array(n);

@@ -9,7 +9,9 @@ export const time = { value: 0 }; // seconds, shared by every animated shader
   const key = 'getDirectionalLightInfo( directionalLight, directLight );';
   const src = T.ShaderChunk.lights_fragment_begin;
   if (!src.includes(key)) console.warn('Sunlight patch no longer matches this three.js version');
-  T.ShaderChunk.lights_fragment_begin = src.replace(key, key + '\n\t\tdirectLight.direction = normalize( viewMatrix[ 3 ].xyz + vViewPosition );');
+  T.ShaderChunk.lights_fragment_begin = src.replace(key, key + `
+		vec3 toSun = viewMatrix[ 3 ].xyz + vViewPosition; // on the Sun itself, light comes from above instead
+		directLight.direction = normalize( toSun ) * ( smoothstep( 240., 300., length( toSun ) ) * 2. - 1. );`);
 }
 
 export function patch(mat, { uniforms = {}, vHead = '', vBody = '', fHead = '', fColor = '', fEmit = '', fEnd = '', key }) {
