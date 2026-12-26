@@ -85,6 +85,8 @@ It also works in a subfolder such as `example.com/comet/` if the proxy strips th
 | Q / F | Wave / fireworks | Wave / fireworks |
 | B, H, Esc | Friends book, show the keys, menu | Same |
 
+On a phone or tablet, the left thumb steers with the joystick, the buttons on the right go, go fast and jump, dragging on the right side looks around, and the yellow planet button picks a place to fly to. Add the page to your home screen to play it full screen.
+
 Click a friend's name at the top right to fly to them.
 
 ## If friends can't see each other

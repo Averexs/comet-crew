@@ -2,12 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Comet Crew</title>
 <meta name="claude:search" content="Comet Crew, a peaceful space exploration game for kids in 3D. Fly a rocket plane between colorful little planets and even the sun, land, walk around, greet cartoon creatures and gather star crystals to light a lighthouse in space.">
 <meta name="description" content="Explore a tiny solar system together. A peaceful multiplayer space game that runs in your browser.">
 <meta name="theme-color" content="#0b2733">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="app.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preload" href="fonts/grandstander-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -21,6 +26,7 @@
   </div>
   <div id="side">
     <div class="tools">
+      <button id="worldsBtn" aria-label="Pick a place to fly to" aria-expanded="false"><span class="pic" data-pic="planet"></span></button>
       <button id="bookBtn" title="Friends book (B)" aria-label="Friends book"><span class="pic" data-pic="book"></span></button>
       <button id="soundBtn" title="Sound on or off" aria-label="Sound"><span class="pic" data-pic="sound"></span></button>
       <button id="menuBtn" title="Menu (Esc)" aria-label="Menu"><span class="pic" data-pic="menu"></span></button>
@@ -30,6 +36,13 @@
   <div id="marks"></div>
   <div id="toast" role="status"></div>
   <div id="keys"></div>
+  <div id="stick" aria-hidden="true"><i></i></div>
+  <div id="pads">
+    <button data-do="fire" aria-label="Fireworks"><span class="pic" data-pic="burst"></span></button>
+    <button data-hold="fast" id="fast">Fast</button>
+    <button data-do="wave" aria-label="Wave"><span class="pic" data-pic="hand"></span></button>
+    <button data-hold="main" id="main">Go</button>
+  </div>
   <div id="low">
     <button id="act" hidden><kbd>E</kbd><span></span></button>
     <nav id="dock" aria-label="Places to fly to"></nav>

@@ -14,5 +14,8 @@ export const PIC = {
   crystal: S(`<polygon points="${star(24, 25, 20, 10)}" fill="#ffc145" stroke="#ffc145" stroke-width="4" stroke-linejoin="round"/><polygon points="${star(24, 25, 11, 5.5)}" fill="#fff1c2"/>`),
   book: S('<path d="M7 10q9-4 17 2 8-6 17-2v28q-9-4-17 2-8-6-17-2z" fill="currentColor"/><path d="M24 13v26" stroke="#0b2733" stroke-width="2.500"/>'),
   sound: S('<path d="M8 18h8l11-9v30l-11-9H8z" fill="currentColor"/><path class="waves" d="M32 17q5 7 0 14M37 12q9 12 0 24" stroke="currentColor" stroke-width="3.500" fill="none" stroke-linecap="round"/><path class="cross" d="M33 19l10 10M43 19L33 29" stroke="currentColor" stroke-width="3.500" stroke-linecap="round"/>'),
+  planet: S('<circle cx="24" cy="24" r="12" fill="currentColor"/><path d="M13 29C5 34 1 38 4 40c4 3 18-3 27-10S47 12 44 8c-2-2-7 0-13 5" fill="none" stroke="currentColor" stroke-width="3.500" stroke-linecap="round"/>'),
+  burst: S('<g stroke-width="4" stroke-linecap="round"><path d="M24 5v9M24 34v9" stroke="#ffc145"/><path d="M5 24h9M34 24h9" stroke="#6fe0b5"/><path d="M10.500 10.500l6.500 6.500M31 31l6.500 6.500" stroke="#ff6b57"/><path d="M37.500 10.500L31 17M17 31l-6.500 6.500" stroke="#45b7f0"/></g><circle cx="24" cy="24" r="4" fill="#fff"/>'),
+  hand: S('<path d="M14 27V14a3 3 0 0 1 6 0v9V9a3 3 0 0 1 6 0v14V11a3 3 0 0 1 6 0v14-8a3 3 0 0 1 6 0v13c0 9-5 14-13 14-7 0-10-3-13-9L7 28c-1-4 3-5 5-3z" fill="#ffd9a0"/>'),
   menu: S('<path d="M9 14h30M9 24h30M9 34h30" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>'),
 };

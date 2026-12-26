@@ -19,6 +19,11 @@ const flat = (v, up) => v.addScaledVector(up, -v.dot(up)).normalize(); // lay a 
 const store = { get(k, d) { try { const v = localStorage.getItem('comet-' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('comet-' + k, JSON.stringify(v)); } catch { /* private window */ } } };
 document.querySelectorAll('[data-pic]').forEach((e) => { e.innerHTML = PIC[e.dataset.pic]; });
 
+// Phones and tablets get on-screen controls. A mouse on the same device switches back to the desktop layout.
+let touch = matchMedia('(pointer: coarse)').matches; const small = touch && Math.min(screen.width, screen.height) < 600;
+const setTouch = (on) => { touch = on; document.documentElement.classList.toggle('touch', on); }; setTouch(touch);
+addEventListener('pointerdown', (e) => { const t = e.pointerType !== 'mouse'; if (t !== touch) { setTouch(t); if (me) drawCrew(); } }, true);
+
 // ---------------------------------------------------------------- start screen
 const pick = (n) => Math.floor(Math.random() * n);
 const you = Object.assign({ a: pick(12), b: pick(12), c: pick(5) }, store.get('you', {}));
@@ -56,19 +61,21 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
 renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new T.Scene(), cam = new T.PerspectiveCamera(58, 1, 0.3, 9500);
 const sunLight = new T.DirectionalLight('#fff1dc', 3.1), ambient = new T.AmbientLight('#8fb8cc', 0.75);
-sunLight.castShadow = true; sunLight.shadow.mapSize.set(2048, 2048); sunLight.shadow.normalBias = 0.06; sunLight.shadow.bias = -0.0006;
+sunLight.castShadow = true; sunLight.shadow.mapSize.setScalar(small ? 1024 : 2048); sunLight.shadow.normalBias = 0.06; sunLight.shadow.bias = -0.0006;
 Object.assign(sunLight.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 320 });
 scene.add(sunLight, sunLight.target, ambient);
 const sparks = new Sparks(), stars = makeStars(), sun = makeSun(), dust = makeDust(), light = new Lighthouse();
 scene.add(sparks.points, stars, sun, dust, light.root);
 
 let planets = [], belt, me, playing = false, ready = false;
-const composer = new T.EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 }));
+const composer = new T.EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: small ? 2 : 4 }));
 const bloom = new T.UnrealBloomPass(new T.Vector2(256, 256), 0.4, 0.6, 1.15);
 composer.addPass(new T.RenderPass(scene, cam)); composer.addPass(bloom); composer.addPass(new T.OutputPass());
 let quality = clamp(store.get('quality', 1), 0.5, 1);
+// a tall, narrow screen needs a taller view, or everything looks zoomed in
+const fit = (fov) => { const a = innerWidth / innerHeight, wide = 0.42 * Math.tan((fov * Math.PI) / 360) / 0.554; return Math.max(fov, Math.min(88, (Math.atan(wide / a) * 360) / Math.PI)); };
 function resize() {
-  const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio || 1, 1.75) * quality;
+  const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio || 1, small ? 1.6 : 1.75) * quality;
   renderer.setPixelRatio(pr); renderer.setSize(w, h, false); composer.setPixelRatio(pr); composer.setSize(w, h);
   cam.aspect = w / h; cam.updateProjectionMatrix();
   const s = (h * pr) / (2 * Math.tan((cam.fov * Math.PI) / 360)); sparks.mat.uniforms.uScale.value = s; dust.material.uniforms.uScale.value = s; stars.material.uniforms.uPx.value = pr * Math.max(0.8, h / 900);
@@ -189,22 +196,64 @@ addEventListener('keydown', (e) => {
   else if (k === 'KeyE' || k === 'Enter') { if (k === 'Enter' && document.activeElement?.tagName === 'BUTTON') return; act(); } else if (k === 'KeyQ') emote('wave'); else if (k === 'KeyF') emote('fire'); else if (k === 'KeyB') openBook(); else if (k === 'KeyH') { keysPinned = !!$('keys').classList.contains('off'); keysT = 0; } else if (k === 'Escape') showMenu(true);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); mouse.down = grab = eye.drag = false; mouse.over = false; });
+addEventListener('blur', () => { keys.clear(); mouse.down = grab = eye.drag = false; mouse.over = false; freeTouch(); });
 document.addEventListener('mouseleave', () => { mouse.over = false; });
 // Looking around: drag with the right mouse button, or hold C and move the mouse. The view swings back when you set off.
 const eye = { yaw: 0, pitch: 0, drag: false, up: 0 }; let grab = false; // grab: a button went down on the game itself
 const looking = () => eye.drag || Math.abs(eye.yaw) + Math.abs(eye.pitch) > 0.06;
 addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return;
   if (grab) { mouse.down = !!(e.buttons & 1); eye.drag = !!(e.buttons & 2); }
   if (playing && (eye.drag || (keys.has('KeyC') && e.target === canvas))) { eye.up = 0; eye.yaw = clamp(eye.yaw - e.movementX * 0.005, -Math.PI, Math.PI); eye.pitch = clamp(eye.pitch - e.movementY * 0.005, -1.15, 1.45); }
 });
-addEventListener('pointermove', (e) => { mouse.x = (e.clientX / innerWidth) * 2 - 1; mouse.y = (e.clientY / innerHeight) * 2 - 1; mouse.over = e.target === canvas; });
-canvas.addEventListener('pointerdown', (e) => { grab = true; if (e.button === 0) mouse.down = mouse.over = true; if (e.button === 2) eye.drag = true; canvas.setPointerCapture(e.pointerId); document.activeElement?.blur?.(); });
-for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => { mouse.down = grab = eye.drag = false; });
+addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; mouse.x = (e.clientX / innerWidth) * 2 - 1; mouse.y = (e.clientY / innerHeight) * 2 - 1; mouse.over = e.target === canvas; });
+canvas.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') { finger(e); return; } grab = true; if (e.button === 0) mouse.down = mouse.over = true; if (e.button === 2) eye.drag = true; canvas.setPointerCapture(e.pointerId); document.activeElement?.blur?.(); });
+for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, (e) => { if (e.pointerType !== 'mouse') return; mouse.down = grab = eye.drag = false; });
 for (const el of [canvas, $('hud')]) el.addEventListener('contextmenu', (e) => e.preventDefault());
 const has = (...k) => k.some((x) => keys.has(x));
 const dead = (v) => { const a = Math.abs(v); return a < 0.14 ? 0 : Math.sign(v) * Math.min(1, ((a - 0.14) / 0.7) ** 1.4); };
+// Touch: a finger on the left half is a joystick that appears where it lands, one on the right half looks around.
+const pad = { x: 0, y: 0, id: null, ox: 0, oy: 0, look: null, main: false, fast: false }, STICK = 52;
+const freeStick = () => { pad.id = null; pad.x = pad.y = 0; const s = $('stick'); s.classList.remove('on'); s.style.left = s.style.top = ''; s.firstChild.style.transform = ''; };
+const freeTouch = () => { freeStick(); pad.look = null; pad.main = pad.fast = false; eye.drag = false; document.querySelectorAll('#pads .down').forEach((b) => b.classList.remove('down')); };
+function finger(e) {
+  if (!playing) return; openWorlds(false); canvas.setPointerCapture(e.pointerId);
+  if (e.clientX < innerWidth * 0.5 && pad.id === null) {
+    pad.id = e.pointerId; pad.ox = Math.max(70, e.clientX); pad.oy = Math.min(innerHeight - 70, e.clientY);
+    const s = $('stick'); s.classList.add('on'); s.style.left = pad.ox + 'px'; s.style.top = pad.oy + 'px'; moveStick(e);
+  } else if (pad.look === null) { pad.look = e.pointerId; pad.lx = e.clientX; pad.ly = e.clientY; eye.drag = true; eye.up = 0; }
+}
+function moveStick(e) {
+  let x = (e.clientX - pad.ox) / STICK, y = (e.clientY - pad.oy) / STICK; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+  pad.x = x; pad.y = y; $('stick').firstChild.style.transform = `translate(${x * STICK}px, ${y * STICK}px)`;
+}
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerId === pad.id) moveStick(e);
+  else if (e.pointerId === pad.look) { eye.yaw = clamp(eye.yaw - (e.clientX - pad.lx) * 0.008, -Math.PI, Math.PI); eye.pitch = clamp(eye.pitch - (e.clientY - pad.ly) * 0.008, -1.15, 1.45); pad.lx = e.clientX; pad.ly = e.clientY; }
+});
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(n, (e) => { if (e.pointerId === pad.id) freeStick(); else if (e.pointerId === pad.look) { pad.look = null; eye.drag = false; } });
+document.querySelectorAll('[data-hold]').forEach((b) => {
+  const set = (on) => { pad[b.dataset.hold] = on; b.classList.toggle('down', on); };
+  b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); set(true); });
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => set(false));
+});
+// Browsers don't turn a tap into a click while another finger is down (say, on the joystick), so do that here.
+const taps = new Map(); let tapped = 0;
+$('hud').addEventListener('pointerdown', (e) => { const b = e.target.closest('button'); if (b && e.pointerType !== 'mouse' && !b.dataset.hold) taps.set(e.pointerId, [b, e.clientX, e.clientY]); });
+$('hud').addEventListener('pointercancel', (e) => taps.delete(e.pointerId));
+$('hud').addEventListener('pointerup', (e) => { const t = taps.get(e.pointerId); taps.delete(e.pointerId); if (t && Math.hypot(e.clientX - t[1], e.clientY - t[2]) < 24) { tapped = e.timeStamp; t[0].click(); } });
+addEventListener('click', (e) => { if (e.isTrusted && tapped && e.timeStamp - tapped < 600) { tapped = 0; e.stopPropagation(); e.preventDefault(); } }, true); // the browser's own click for the same tap
+document.querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => emote(b.dataset.do); });
+const openWorlds = (on) => { $('dock').classList.toggle('open', on); $('worldsBtn').setAttribute('aria-expanded', on); };
+$('worldsBtn').onclick = () => openWorlds(!$('dock').classList.contains('open'));
+function touchControls() {
+  const l = Math.hypot(pad.x, pad.y), live = l > 0.16, c = { kx: 0, mx: 0, my: 0, stick: live, space: false }, ease = (v) => Math.sign(v) * Math.abs(v) ** 1.5;
+  if (me.mode === 'foot') { c.space = pad.main; if (live) { c.kx = ease(pad.x) * 0.85; c.s = pad.y > 0.65; c.w = !c.s; c.shift = l > 0.97 && pad.y < -0.6; } }
+  else { c.w = pad.main; c.space = pad.fast; if (live) { c.mx = ease(pad.x); c.my = ease(pad.y); } }
+  return c;
+}
 function controls() {
+  if (touch) return touchControls();
   const kx = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), on = mouse.over && !eye.drag && !keys.has('KeyC') && (!looking() || mouse.down || has('KeyW', 'Space')); // the mouse doesn't steer while you look around
   return { kx, mx: on ? dead(mouse.x) : 0, my: on ? dead(mouse.y) : 0, up: has('ArrowUp'), down: has('ArrowDown'), w: has('KeyW'), s: has('KeyS'), click: mouse.down, space: has('Space'), shift: has('ShiftLeft', 'ShiftRight') };
 }
@@ -236,7 +285,7 @@ function steerAuto(dt) {
 function fly(dt) {
   const S = me.ship, c = controls(); let want = 0, tx = 0, ty = 0;
   const [P, h] = nearest(S.pos), rad = v4.copy(S.pos).sub(P.center).normalize().clone(), alt = S.pos.distanceTo(P.center) - P.ground(rad);
-  if (me.auto && (c.kx || c.w || c.s || c.click || c.up || c.down)) { me.auto = null; toast(null, 'You have the controls'); }
+  if (me.auto && (c.stick || c.kx || c.w || c.s || c.click || c.up || c.down)) { me.auto = null; toast(null, 'You have the controls'); }
   if (me.auto) want = steerAuto(dt); else {
     tx = clamp(c.kx + c.mx, -1, 1); ty = clamp(-c.my + (c.up ? 0.8 : 0) - (c.down ? 0.8 : 0), -1, 1);
     const go = c.w || c.click || c.space; want = go ? (c.space || c.shift ? (level >= 3 ? 330 : 240) : 95) : c.s ? -28 : 0;
@@ -367,6 +416,7 @@ function show(p, k) {
 // ---------------------------------------------------------------- traveling with the number keys or the dock
 const PLACES = [...PLANETS.map((p, i) => ({ planet: i, name: p.name })).filter((p) => p.planet !== 1 && p.planet !== SUN), { planet: 1, name: 'Button' }, { station: true, name: STATION.name }, { planet: SUN, name: 'the Sun', short: 'Sun' }];
 function goTo(i) {
+  openWorlds(false);
   const D = PLACES[i]; if (!D || !playing) return; if (me.mode === 'land' || me.mode === 'lift') return;
   if (me.mode === 'foot') { if (D.planet === me.P.index) { toast(thumbs[D.planet], `You're on ${D.name}`); return; } me.call = null; lift(i); return; }
   const S = me.ship; sound.whoosh();
@@ -380,7 +430,7 @@ function goToPlayer(id) {
   if (me.mode === 'foot') { me.call &&= null; if (o.mode === 1 && o.planet === me.P.index) { toast(null, `${n} is on this world too. Follow their arrow!`); return; } lift(() => goToPlayer(id)); return; }
   if (me.mode !== 'ship') return; me.auto = { kind: 'player', id, to: V() }; sound.whoosh(); toast(null, `Flying to ${n}`);
 }
-const sayNear = (n) => { if (n !== 'the lighthouse') sound.say(`Press E to land on ${n}`); };
+const sayNear = (n) => { if (n !== 'the lighthouse') sound.say(touch ? `Tap the button to land on ${n}` : `Press E to land on ${n}`); };
 
 // ---------------------------------------------------------------- finding crystals
 const total = () => got.size;
@@ -436,7 +486,7 @@ function buildDock() {
   $('dock').replaceChildren(...PLACES.map((D, i) => { const b = document.createElement('button'), n = document.createElement('b'), l = document.createElement('span'); n.textContent = (i + 1) % 10; l.className = 'left'; b.append(n, D.station ? stationPic : thumbs[D.planet], D.short || D.name, l); b.onclick = () => { goTo(i); b.blur(); }; return b; }));
 }
 function openBook() {
-  $('bookNote').textContent = pals.size === FRIENDS.length ? 'You met everyone. What a friendly crew!' : `You have met ${pals.size} of ${FRIENDS.length}. Walk up to an animal and press E to say hi.`;
+  $('bookNote').textContent = pals.size === FRIENDS.length ? 'You met everyone. What a friendly crew!' : `You have met ${pals.size} of ${FRIENDS.length}. ${touch ? 'Walk up to an animal and tap Say hi.' : 'Walk up to an animal and press E to say hi.'}`;
   $('pals').replaceChildren(...FRIENDS.map((f, i) => { const g = document.createElement('figure'), s = document.createElement('strong'), met = pals.has(i); g.className = met ? '' : 'unmet'; s.textContent = met ? f.name : 'Not met yet'; g.append(met ? palPics[i] : Object.assign(document.createElement('div'), { className: 'who', textContent: '?' }), s, met ? f.fact : `Lives on ${PLANETS[f.planet].name}`); return g; })); keys.clear(); $('book').showModal();
 }
 $('bookBtn').onclick = openBook; $('menuBtn').onclick = () => showMenu(true);
@@ -457,8 +507,9 @@ function mark(key, pos, label, color, pic, lift = 0, hideNear = 0) {
   let m = marks[key]; if (!m) { m = marks[key] = document.createElement('div'); m.className = 'mark'; m.innerHTML = `${pic ? `<span class="pic">${PIC[pic]}</span>` : '<i></i>'}<span></span><em></em>`; m.txt = m.children[1]; m.arr = m.children[2]; if (color) m.style.setProperty('--c', color); $('marks').append(m); }
   m.seen = frame; const d = cam.position.distanceTo(pos); v1.copy(pos).project(cam); v2.copy(pos).applyMatrix4(cam.matrixWorldInverse); const behind = v2.z > 0; let x = v1.x, y = v1.y; if (behind) { x = -x; y = -y; }
   const edge = behind || Math.abs(x) > 0.93 || y > 0.86 || y < -0.62; if (edge) { const k = Math.max(Math.abs(x) / 0.9, y > 0 ? y / 0.72 : -y / 0.4, 1e-3); if (behind || k > 1) { x /= k; y /= k; } m.arr.style.transform = `rotate(${Math.atan2(-y * innerHeight, x * innerWidth)}rad)`; }
-  m.classList.toggle('edge', edge); if (m.last !== label) m.txt.textContent = m.last = label; m.hidden = !edge && d < hideNear;
-  m.style.transform = `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight - (edge ? 0 : lift)}px) translate(-50%, -50%)`;
+  m.classList.toggle('edge', edge); if (m.last !== label) { m.txt.textContent = m.last = label; m.half = 0; } m.hidden = !edge && d < hideNear;
+  let px = ((x + 1) / 2) * innerWidth; if (edge) { m.half ||= m.offsetWidth / 2 + 8; px = clamp(px, m.half, innerWidth - m.half); } // keep the whole label on screen
+  m.style.transform = `translate(${px}px, ${((1 - y) / 2) * innerHeight - (edge ? 0 : lift)}px) translate(-50%, -50%)`;
 }
 function drawMarks() {
   for (const o of others.values()) if (o.seen) { const f = o.mode === 1; v4.set(0, f ? 3 : 4.4, 0).applyQuaternion((f ? o.man : o.shipM).root.quaternion).add((f ? o.man : o.shipM).root.position); mark('p' + o.info.id, v4.clone(), nameOf(o.info), COLORS[o.info.c], null, 8); }
@@ -506,8 +557,8 @@ function moveOthers(dt) {
 const view = { q: new T.Quaternion(), focus: V(), slip: V(), off: V(0, 4, 13), tilt: -0.06, mode: '', fov: 58 };
 function moveCamera(dt) {
   if (!playing) { // start screen: show off the ship in front of the lighthouse
-    const S = me.ship, a = calm ? 0.5 : Math.sin(time.value * 0.12) * 0.3 + 0.45; v1.set(-Math.sin(a) * 15, 2.6, -Math.cos(a) * 15).applyQuaternion(S.quat); const fits = innerWidth > 760; v1.set(-7, 2.1, 15.5).applyAxisAngle(Y, a - 0.45); v1.applyQuaternion(S.quat); cam.position.copy(S.pos).add(v1);
-    v2.set(fits ? -5.4 : 0, 1.6, -8).applyQuaternion(S.quat).add(S.pos); cam.up.copy(Y); cam.lookAt(v2); cam.fov = 50; cam.clearViewOffset(); viewW = 0; cam.updateProjectionMatrix(); view.q.copy(S.quat); view.focus.copy(S.pos); return;
+    const S = me.ship, a = calm ? 0.5 : Math.sin(time.value * 0.12) * 0.3 + 0.45; v1.set(-Math.sin(a) * 15, 2.6, -Math.cos(a) * 15).applyQuaternion(S.quat); const fits = innerWidth > innerHeight || innerWidth > 760; v1.set(-7, 2.1, 15.5).applyAxisAngle(Y, a - 0.45); v1.applyQuaternion(S.quat); cam.position.copy(S.pos).add(v1);
+    v2.set(fits ? -5.4 : 0, 1.6, -8).applyQuaternion(S.quat).add(S.pos); cam.up.copy(Y); cam.lookAt(v2); cam.fov = fit(50); viewW = 0; if (innerWidth < innerHeight && innerWidth < 760) cam.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.2, innerWidth, innerHeight); else cam.clearViewOffset(); cam.updateProjectionMatrix(); view.q.copy(S.quat); view.focus.copy(S.pos); return;
   }
   const foot = me.mode === 'foot', F = me.foot, S = me.ship; if (foot) v1.copy(F.pos).addScaledVector(F.up, 1.9); else v1.copy(S.pos);
   if (view.mode !== foot) { if (view.mode !== '') view.slip.copy(view.focus).sub(v1); view.mode = foot; } view.slip.multiplyScalar(Math.exp(-dt * 3.2)); view.focus.copy(v1).add(view.slip);
@@ -518,10 +569,10 @@ function moveCamera(dt) {
   cam.position.copy(view.off).applyAxisAngle(X, eye.pitch < 0 ? eye.pitch : eye.pitch * 0.12).applyQuaternion(q2).add(view.focus);
   if (viewH !== innerHeight || viewW !== innerWidth) { viewH = innerHeight; viewW = innerWidth; cam.setViewOffset(viewW, viewH, 0, viewH * 0.085, viewW, viewH); } // leave room for the buttons at the bottom
   const [P] = nearest(cam.position); if (P.land) { v3.copy(cam.position).sub(P.center); const l = v3.length(), g = P.ground(v3.divideScalar(l)) + 1.1; if (l < g) cam.position.copy(P.center).addScaledVector(v3, g); }
-  cam.quaternion.copy(q2).multiply(q1.setFromAxisAngle(X, view.tilt + eye.pitch)); view.fov = lerp(view.fov, foot ? 60 : 58 + (calm ? 0 : fast * 17), k); if (Math.abs(cam.fov - view.fov) > 0.01) { cam.fov = view.fov; cam.updateProjectionMatrix(); }
+  cam.quaternion.copy(q2).multiply(q1.setFromAxisAngle(X, view.tilt + eye.pitch)); view.fov = lerp(view.fov, foot ? 60 : 58 + (calm ? 0 : fast * 17), k); const want = fit(view.fov); if (Math.abs(cam.fov - want) > 0.01) { cam.fov = want; cam.updateProjectionMatrix(); }
 }
 function moveEye(dt) {
-  const c = controls(), held = eye.drag || keys.has('KeyC'), off = c.w || c.s || c.click || (me.mode === 'ship' ? c.space || me.auto : c.up || c.down);
+  const c = controls(), held = eye.drag || keys.has('KeyC'), off = c.w || c.s || c.click || c.stick || (me.mode === 'ship' ? c.space || me.auto : c.up || c.down);
   if (eye.up > 0) { eye.up -= dt; if (off || held) eye.up = 0; else { eye.pitch = lerp(eye.pitch, eye.up > 0.05 ? 1.08 : 0, 1 - Math.exp(-dt * 5)); eye.wasUp = true; return; } }
   if ((off && !held) || eye.wasUp || me.mode === 'land' || me.mode === 'lift') { const k = Math.exp(-dt * 3.5); eye.yaw *= k; eye.pitch *= k; if (held || !looking()) eye.wasUp = false; }
 }
@@ -550,6 +601,7 @@ function step(dt) {
   if (playing) {
     send(); action = findAction(); const a = $('act'), t = action?.text || ''; if (a.dataset.t !== t) { a.dataset.t = t; a.hidden = !t; a.lastElementChild.textContent = t; }
     toastT -= dt; if (toastT < 0) $('toast').classList.remove('on'); keysT -= dt; $('keys').classList.toggle('off', !(keysPinned || keysT > 0));
+    const m = me.mode === 'foot' ? 'Jump' : 'Go'; if ($('main').textContent !== m) { $('main').textContent = m; $('fast').hidden = m === 'Jump'; }
     [...$('dock').children].forEach((b, i) => { b.classList.toggle('going', me.auto?.i === i || (me.mode === 'lift' && me.then === i)); b.classList.toggle('here', PLACES[i].planet === me.planet); }); drawMarks();
   }
 }
@@ -557,16 +609,22 @@ let last = 0, slow = 0, quick = 0;
 function loop(t) {
   requestAnimationFrame(loop); const raw = (t - last) / 1000; last = t; if (raw <= 0) return; let dt = Math.min(0.1, raw); while (dt > 1e-4) { const s = Math.min(dt, 0.034); step(s); dt -= s; } composer.render();
   // turn the detail down on slower computers, and back up if there is room
-  if (raw < 0.25 && document.hasFocus()) { if (raw > 0.027) { slow += raw; quick = 0; } else { slow = Math.max(0, slow - raw * 2); quick += raw; } if (slow > 2.5 && quality > 0.5) { quality = Math.max(0.5, quality - 0.15); slow = 0; if (quality < 0.7) bloom.enabled = false; store.set('quality', quality); resize(); } }
+  if (raw < 0.25 && document.hasFocus()) { if (raw > (small ? 0.037 : 0.027)) { slow += raw; quick = 0; } else { slow = Math.max(0, slow - raw * 2); quick += raw; } if (slow > 2.5 && quality > 0.5) { quality = Math.max(0.5, quality - 0.15); slow = 0; if (quality < 0.7) bloom.enabled = false; store.set('quality', quality); resize(); } }
 }
 
 function showMenu(on) {
-  if (on && !playing) return; playing = !on; keys.clear(); mouse.down = grab = eye.drag = false; eye.yaw = eye.pitch = eye.up = 0; $('menu').classList.toggle('away', !on); $('menu').inert = !on; $('hud').hidden = on; $('again').hidden = !got.size && !pals.size;
+  if (on && !playing) return; playing = !on; keys.clear(); mouse.down = grab = eye.drag = false; eye.yaw = eye.pitch = eye.up = 0; freeTouch(); openWorlds(false); $('menu').classList.toggle('away', !on); $('menu').inert = !on; $('hud').hidden = on; $('again').hidden = !got.size && !pals.size;
   if (on) { me.speed = 0; $('go').textContent = 'Keep flying'; }
 }
+// phones: use the whole screen where the browser allows it, and don't let it go to sleep mid-flight
+function goFull() {
+  if (/Android/.test(navigator.userAgent)) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
+  navigator.wakeLock?.request('screen').catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) freeTouch(); else if (playing && small) navigator.wakeLock?.request('screen').catch(() => {}); });
 let joined = '';
 $('start').onsubmit = (e) => {
-  e.preventDefault(); if (!ready) return; keep(); sound.start(); document.activeElement?.blur?.();
+  e.preventDefault(); if (!ready) return; keep(); sound.start(); if (small) goFull(); document.activeElement?.blur?.();
   const sig = code + JSON.stringify(you);
   if (joined !== sig) {
     const newCrew = joined.slice(0, 4) !== code; if (newCrew) { got.clear(); pals.clear(); epoch = 0; const solo = store.get('solo-' + code, null); if (solo) { solo.c?.forEach((i) => i < CRYSTALS && got.add(i)); solo.f?.forEach((i) => pals.add(i)); } }
@@ -574,7 +632,7 @@ $('start').onsubmit = (e) => {
     net.join(() => ({ crew: code, ...you, epoch, crystals: [...got], friends: [...pals] }));
   }
   setLevel(); showMenu(false); view.mode = me.mode === 'foot'; drawScore(); drawCrew(); drawMarks();
-  if (!keysSeen.ship) { showKeys('ship'); setTimeout(() => net.fails < 2 && toast('rocket', 'Hello, explorer!', 'Pick a world at the bottom of the screen to fly there.', 7), 900); }
+  if (!keysSeen.ship) { showKeys('ship'); setTimeout(() => net.fails < 2 && toast('rocket', 'Hello, explorer!', touch ? 'Tap the yellow planet button to pick a world to fly to.' : 'Pick a world at the bottom of the screen to fly there.', 7), 900); }
 };
 $('again').onclick = () => $('reset').showModal();
 $('resetYes').onclick = () => { $('reset').close(); if (net.online) net.send({ t: 'new' }); else { got.clear(); pals.clear(); setLevel(); saved(); } $('again').hidden = true; };
@@ -584,9 +642,9 @@ $('resetYes').onclick = () => { $('reset').close(); if (net.online) net.send({ t
   drawMenu(); if (solo) $('code').parentElement.hidden = true; const breathe = () => new Promise((r) => setTimeout(r, 0)); resize();
   for (let i = 0; i < PLANETS.length; i++) { $('go').textContent = `Building ${PLANETS[i].name}…`; await breathe(); const P = new Planet(i); planets.push(P); scene.add(P.group); }
   $('go').textContent = 'Waking the animals…'; await breathe(); belt = new Belt(PROPS.rock.geo ||= PROPS.rock.make()); scene.add(belt.mesh); buildCrystals(); drawCrystals(); buildCreatures(); newMe();
-  herd.forEach((c) => { c.g.visible = false; }); me.man.root.visible = false; makePictures(); buildDock(); scene.background = bakeSky(renderer, 1024); resize();
+  herd.forEach((c) => { c.g.visible = false; }); me.man.root.visible = false; makePictures(); buildDock(); scene.background = bakeSky(renderer, small ? 640 : 1024); resize();
   step(0.016); composer.render(); ready = true; $('go').disabled = false; $('go').textContent = 'Blast off!'; document.body.classList.remove('loading');
   if (!still) { last = performance.now(); requestAnimationFrame(loop); }
 })().catch((e) => { console.error(e); $('go').textContent = 'Something went wrong. Reload the page to try again'; });
 
-window.comet = { step, eye, render: () => composer.render(), goTo, act, land, get me() { return me; }, get planets() { return planets; }, got, pals, others, net, herd, crystals, cam, renderer, keys, mouse, PLACES, get action() { return action; }, get level() { return level; } };
+window.comet = { step, eye, pad, render: () => composer.render(), goTo, act, land, get me() { return me; }, get planets() { return planets; }, got, pals, others, net, herd, crystals, cam, renderer, keys, mouse, PLACES, get action() { return action; }, get level() { return level; } };
