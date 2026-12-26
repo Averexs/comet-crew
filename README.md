@@ -73,6 +73,7 @@ It also works in a subfolder such as `example.com/comet/` if the proxy strips th
 | Key | In the ship | On foot |
 |---|---|---|
 | Mouse | Steer | Hold the button to walk, and steer |
+| Drag with the right mouse button, or hold C and move the mouse | Look around | Look around |
 | W, or hold the mouse button | Go | Walk |
 | A / D | Turn | Turn |
 | Arrow keys | Steer | Walk and turn |

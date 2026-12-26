@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const params = new URLSearchParams(location.search), still = params.has('still');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const Y = V(0, 1, 0), O = V(), m4 = new T.Matrix4(), q1 = new T.Quaternion(), v1 = V(), v2 = V(), v3 = V(), v4 = V();
+const X = V(1, 0, 0), Y = V(0, 1, 0), O = V(), m4 = new T.Matrix4(), q1 = new T.Quaternion(), q2 = new T.Quaternion(), v1 = V(), v2 = V(), v3 = V(), v4 = V();
 const look = (fwd, up, out) => out.setFromRotationMatrix(m4.lookAt(O, fwd, up));
 const turn = (v, axis, a) => v.applyAxisAngle(axis, a);
 const flat = (v, up) => v.addScaledVector(up, -v.dot(up)).normalize(); // lay a direction flat on the ground
@@ -187,16 +187,23 @@ addEventListener('keydown', (e) => {
   else if (k === 'KeyE' || k === 'Enter') { if (k === 'Enter' && document.activeElement?.tagName === 'BUTTON') return; act(); } else if (k === 'KeyQ') emote('wave'); else if (k === 'KeyF') emote('fire'); else if (k === 'KeyB') openBook(); else if (k === 'KeyH') { keysPinned = !!$('keys').classList.contains('off'); keysT = 0; } else if (k === 'Escape') showMenu(true);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); mouse.down = false; mouse.over = false; });
+addEventListener('blur', () => { keys.clear(); mouse.down = grab = eye.drag = false; mouse.over = false; });
 document.addEventListener('mouseleave', () => { mouse.over = false; });
+// Looking around: drag with the right mouse button, or hold C and move the mouse. The view swings back when you set off.
+const eye = { yaw: 0, pitch: 0, drag: false, up: 0 }; let grab = false; // grab: a button went down on the game itself
+const looking = () => eye.drag || Math.abs(eye.yaw) + Math.abs(eye.pitch) > 0.06;
+addEventListener('pointermove', (e) => {
+  if (grab) { mouse.down = !!(e.buttons & 1); eye.drag = !!(e.buttons & 2); }
+  if (playing && (eye.drag || (keys.has('KeyC') && e.target === canvas))) { eye.up = 0; eye.yaw = clamp(eye.yaw - e.movementX * 0.005, -Math.PI, Math.PI); eye.pitch = clamp(eye.pitch - e.movementY * 0.005, -1.15, 1.45); }
+});
 addEventListener('pointermove', (e) => { mouse.x = (e.clientX / innerWidth) * 2 - 1; mouse.y = (e.clientY / innerHeight) * 2 - 1; mouse.over = e.target === canvas; });
-canvas.addEventListener('pointerdown', (e) => { if (e.button === 0) { mouse.down = true; mouse.over = true; canvas.setPointerCapture(e.pointerId); document.activeElement?.blur?.(); } });
-for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => { mouse.down = false; });
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('pointerdown', (e) => { grab = true; if (e.button === 0) mouse.down = mouse.over = true; if (e.button === 2) eye.drag = true; canvas.setPointerCapture(e.pointerId); document.activeElement?.blur?.(); });
+for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => { mouse.down = grab = eye.drag = false; });
+for (const el of [canvas, $('hud')]) el.addEventListener('contextmenu', (e) => e.preventDefault());
 const has = (...k) => k.some((x) => keys.has(x));
 const dead = (v) => { const a = Math.abs(v); return a < 0.14 ? 0 : Math.sign(v) * Math.min(1, ((a - 0.14) / 0.7) ** 1.4); };
 function controls() {
-  const kx = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), on = mouse.over;
+  const kx = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), on = mouse.over && !eye.drag && !keys.has('KeyC') && (!looking() || mouse.down || has('KeyW', 'Space')); // the mouse doesn't steer while you look around
   return { kx, mx: on ? dead(mouse.x) : 0, my: on ? dead(mouse.y) : 0, up: has('ArrowUp'), down: has('ArrowDown'), w: has('KeyW'), s: has('KeyS'), click: mouse.down, space: has('Space'), shift: has('ShiftLeft', 'ShiftRight') };
 }
 
@@ -345,7 +352,7 @@ function greet(c) {
 }
 function newPal(i, by) { const f = FRIENDS[i]; sound.friend(); toast(palPics[i], by ? `${by} met a ${f.name}!` : `New friend: ${f.name}!`, f.fact); }
 function emote(k) {
-  if (me.mode !== 'foot' && me.mode !== 'ship') return; net.send({ t: 'do', k }); show(me, k);
+  if (me.mode !== 'foot' && me.mode !== 'ship') return; net.send({ t: 'do', k }); show(me, k); if (k === 'fire' && Math.abs(me.mode === 'foot' ? me.foot.v : me.speed) < 3 && !looking()) eye.up = 3.2; // look up to watch
   if (k === 'wave' && me.mode === 'foot') for (const c of herd) if (!c.whale && c.pos.distanceTo(me.foot.pos) < 22) { c.happy = 2.5; }
 }
 function show(p, k) {
@@ -436,7 +443,7 @@ document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.c
 const drawSound = () => $('soundBtn').classList.toggle('mute', !sound.on); $('soundBtn').onclick = (e) => { sound.set(!sound.on); store.set('sound', sound.on); drawSound(); e.currentTarget.blur(); }; drawSound();
 let keysT = 0, keysPinned = false, keysMode = ''; const keysSeen = {};
 function showKeys(mode) {
-  keysMode = mode; const L = mode === 'foot' ? [['W', 'Walk (or hold the mouse button)'], ['A D', 'Turn'], ['Space', 'Jump, hold to fly'], ['Shift', 'Run'], ['Q', 'Wave'], ['F', 'Fireworks']] : [['Mouse', 'Steer'], ['W', 'Go (or hold the mouse button)'], ['Space', 'Go super fast'], ['S', 'Back up'], ['1 – 9', 'Fly to a place'], ['F', 'Fireworks']];
+  keysMode = mode; const L = mode === 'foot' ? [['W', 'Walk (or hold the mouse button)'], ['A D', 'Turn'], ['Space', 'Jump, hold to fly'], ['Shift', 'Run'], ['Right drag', 'Look around (or hold C)'], ['Q', 'Wave'], ['F', 'Fireworks']] : [['Mouse', 'Steer'], ['W', 'Go (or hold the mouse button)'], ['Space', 'Go super fast'], ['S', 'Back up'], ['Right drag', 'Look around (or hold C)'], ['1 – 9', 'Fly to a place'], ['F', 'Fireworks']];
   $('keys').innerHTML = L.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('') + '<p>H shows or hides this</p>'; if (!keysSeen[mode]) { keysSeen[mode] = 1; keysT = 26; }
 }
 function drawCrew() {
@@ -505,10 +512,17 @@ function moveCamera(dt) {
   if (view.mode !== foot) { if (view.mode !== '') view.slip.copy(view.focus).sub(v1); view.mode = foot; } view.slip.multiplyScalar(Math.exp(-dt * 3.2)); view.focus.copy(v1).add(view.slip);
   view.q.slerp(foot ? F.quat : S.quat, 1 - Math.exp(-dt * (foot ? 6 : 4.2)));
   const k = 1 - Math.exp(-dt * 3), fast = clamp(me.speed / 300, 0, 1.6), near = me.mode === 'land' || me.mode === 'lift'; view.off.lerp(v2.set(0, foot ? 2.6 : near ? 6 : 4.4, foot ? 8.5 : near ? 19 : 14 + fast * 2.5), k); view.tilt = lerp(view.tilt, foot ? -0.2 : near ? -0.22 : -0.13, k);
-  cam.position.copy(view.off).applyQuaternion(view.q).add(view.focus);
+  // swing around the player; looking down lifts the camera, looking up mostly just tilts it, so it stays out of the ground
+  moveEye(dt); q2.copy(view.q).multiply(q1.setFromAxisAngle(Y, eye.yaw));
+  cam.position.copy(view.off).applyAxisAngle(X, eye.pitch < 0 ? eye.pitch : eye.pitch * 0.12).applyQuaternion(q2).add(view.focus);
   if (viewH !== innerHeight || viewW !== innerWidth) { viewH = innerHeight; viewW = innerWidth; cam.setViewOffset(viewW, viewH, 0, viewH * 0.085, viewW, viewH); } // leave room for the buttons at the bottom
   const [P] = nearest(cam.position); if (P.land) { v3.copy(cam.position).sub(P.center); const l = v3.length(), g = P.ground(v3.divideScalar(l)) + 1.1; if (l < g) cam.position.copy(P.center).addScaledVector(v3, g); }
-  cam.quaternion.copy(view.q).multiply(q1.setFromAxisAngle(v2.set(1, 0, 0), view.tilt)); view.fov = lerp(view.fov, foot ? 60 : 58 + (calm ? 0 : fast * 17), k); if (Math.abs(cam.fov - view.fov) > 0.01) { cam.fov = view.fov; cam.updateProjectionMatrix(); }
+  cam.quaternion.copy(q2).multiply(q1.setFromAxisAngle(X, view.tilt + eye.pitch)); view.fov = lerp(view.fov, foot ? 60 : 58 + (calm ? 0 : fast * 17), k); if (Math.abs(cam.fov - view.fov) > 0.01) { cam.fov = view.fov; cam.updateProjectionMatrix(); }
+}
+function moveEye(dt) {
+  const c = controls(), held = eye.drag || keys.has('KeyC'), off = c.w || c.s || c.click || (me.mode === 'ship' ? c.space || me.auto : c.up || c.down);
+  if (eye.up > 0) { eye.up -= dt; if (off || held) eye.up = 0; else { eye.pitch = lerp(eye.pitch, eye.up > 0.05 ? 1.08 : 0, 1 - Math.exp(-dt * 5)); eye.wasUp = true; return; } }
+  if ((off && !held) || eye.wasUp || me.mode === 'land' || me.mode === 'lift') { const k = Math.exp(-dt * 3.5); eye.yaw *= k; eye.pitch *= k; if (held || !looking()) eye.wasUp = false; }
 }
 let frame = 0, viewW = 0, viewH = 0;
 function step(dt) {
@@ -545,7 +559,7 @@ function loop(t) {
 }
 
 function showMenu(on) {
-  if (on && !playing) return; playing = !on; keys.clear(); mouse.down = false; $('menu').classList.toggle('away', !on); $('menu').inert = !on; $('hud').hidden = on; $('again').hidden = !got.size && !pals.size;
+  if (on && !playing) return; playing = !on; keys.clear(); mouse.down = grab = eye.drag = false; eye.yaw = eye.pitch = eye.up = 0; $('menu').classList.toggle('away', !on); $('menu').inert = !on; $('hud').hidden = on; $('again').hidden = !got.size && !pals.size;
   if (on) { me.speed = 0; $('go').textContent = 'Keep flying'; }
 }
 let joined = '';
@@ -573,4 +587,4 @@ $('resetYes').onclick = () => { $('reset').close(); if (net.online) net.send({ t
   if (!still) { last = performance.now(); requestAnimationFrame(loop); }
 })().catch((e) => { console.error(e); $('go').textContent = 'Something went wrong. Reload the page to try again'; });
 
-window.comet = { step, render: () => composer.render(), goTo, act, land, get me() { return me; }, get planets() { return planets; }, got, pals, others, net, herd, crystals, cam, renderer, keys, mouse, PLACES, get action() { return action; }, get level() { return level; } };
+window.comet = { step, eye, render: () => composer.render(), goTo, act, land, get me() { return me; }, get planets() { return planets; }, got, pals, others, net, herd, crystals, cam, renderer, keys, mouse, PLACES, get action() { return action; }, get level() { return level; } };
