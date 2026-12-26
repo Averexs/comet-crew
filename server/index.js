@@ -2,7 +2,7 @@
 import http from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { createReadStream, promises as fsp, statSync, mkdirSync, readFileSync } from 'node:fs';
+import { createReadStream, promises as fsp, statSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { createGzip } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,6 +13,14 @@ const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'pu
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
 const VERSION = JSON.parse(readFileSync(path.join(PUBLIC, '..', 'package.json'), 'utf8')).version;
+// The page loads its files from /v-<fingerprint>/..., which changes whenever any file does. Services such as
+// Cloudflare tell browsers to keep files for hours, and this makes updates show up right away anyway.
+const BUILD = (() => {
+  const h = createHash('sha1');
+  for (const f of readdirSync(PUBLIC, { recursive: true }).map(String).sort()) { const p = path.join(PUBLIC, f); if (statSync(p).isFile()) h.update(f).update(readFileSync(p)); }
+  return h.digest('hex').slice(0, 10);
+})();
+const PAGE = readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace(/(href|src)="(?=(js|fonts)\/|style\.css)/g, `$1="v-${BUILD}/`);
 const STATE_LEN = 18, MAX_CONNECTIONS = 300;
 // A player connected with ordinary web requests, for proxies that don't pass WebSockets on.
 // It has the same shape as a WebSocket, so the rest of the server doesn't care which one it is.
@@ -74,7 +82,10 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, version: VERSION, players }));
       return;
     }
-    if (p.endsWith('/')) p += 'index.html';
+    if (p.endsWith('/') || p.endsWith('/index.html')) {
+      res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(req.method === 'HEAD' ? undefined : PAGE); return;
+    }
+    p = p.replace(/^\/v-[0-9a-f]+(?=\/)/, '');
     const full = path.join(PUBLIC, path.normalize(p));
     let st;
     try { if (!full.startsWith(PUBLIC + path.sep)) throw 0; st = statSync(full); if (!st.isFile()) throw 0; } catch {
