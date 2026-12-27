@@ -43,33 +43,58 @@ export class Ship { // nose toward -Z, landing gear touches the ground at y = -2
   gear(out, dt) { if (!this.legs) return; this.down += ((out ? 1 : 0) - this.down) * Math.min(1, dt * 5); const k = Math.max(0.01, this.down); this.legs.scale.set(1, k, 1); this.legs.position.y = -0.4 * (1 - k); this.legs.visible = this.down > 0.03; } // legs fold away in flight
 }
 
-// ---- astronaut, about 2.2 units tall, feet at the origin, facing -Z ----
+// ---- astronaut, about 2.5 units tall, feet at the origin, facing -Z. Every joint is a group, so knees and elbows bend ----
+const pad = (w, h, d, r, color, o = {}) => { // a box with soft corners, centered at x, y, z
+  const s = new T.Shape(), a = w / 2 - r, b = h / 2 - r; s.absarc(a, b, r, 0, Math.PI / 2); s.absarc(-a, b, r, Math.PI / 2, Math.PI); s.absarc(-a, -b, r, Math.PI, Math.PI * 1.5); s.absarc(a, -b, r, Math.PI * 1.5, Math.PI * 2);
+  const v = Math.min(0.045, d / 3), g = new T.ExtrudeGeometry(s, { depth: d - v * 2, bevelEnabled: true, bevelSize: v, bevelThickness: v, bevelSegments: 2, curveSegments: 3 }); g.translate(0, 0, -d / 2 + v); if (o.tilt) g.rotateX(o.tilt); return paint(g.translate(o.x || 0, o.y || 0, o.z || 0), color, o.glow);
+};
+const hose = (r, color, ...pts) => paint(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map((p) => V(...p))), 12, r, 6), color);
+const ringY = (R, r, y, color, o = {}) => paint(new T.TorusGeometry(R, r, 7, 22).rotateX(Math.PI / 2).scale(1, o.tall || 1, o.deep || 1).translate(o.x || 0, y, o.z || 0), color);
+const puff = (r, len, x, y, z, color) => paint(new T.CapsuleGeometry(r, len, 4, 13).translate(x, y, z), color);
 export class Astronaut {
   constructor(color) {
-    const g = this.root = new T.Group();
-    const body = this.body = new T.Group(); g.add(body);
-    body.add(mesh([
-      paint(new T.CapsuleGeometry(0.4, 0.42, 6, 16).translate(0, 0.98, 0), color), rod(0.42, 0.42, 0.1, 0, 0.78, 0, PEARL, { seg: 18 }),
-      paint(new T.CapsuleGeometry(0.3, 0.38, 5, 12).scale(1.15, 1, 0.7).translate(0, 1.05, 0.42), PEARL), rod(0.03, 0.03, 0.6, 0.24, 1.75, 0.5, INK, { seg: 6 }), ball(0.09, 0.24, 2.1, 0.5, GOLD, { glow: 1.4, seg: 8 }),
-      rod(0.36, 0.36, 0.1, 0, 1.42, 0, GOLD, { seg: 18 }), ball(0.54, 0, 1.84, 0, PEARL, { seg: 24 }), paint(starGeo(0.14, 0.07, 0.05).rotateY(Math.PI).translate(0, 1.08, -0.4), GOLD, 0.3),
-    ]));
-    const visor = new T.Mesh(new T.SphereGeometry(0.47, 22, 16).scale(0.92, 0.72, 0.7).translate(0, 1.86, -0.27), glass); body.add(visor);
-    const limb = (x, y, geo) => { const p = new T.Group(); p.position.set(x, y, 0); p.add(mesh(geo)); body.add(p); return p; };
-    this.arms = [-1, 1].map((s) => limb(s * 0.45, 1.25, [paint(new T.CapsuleGeometry(0.145, 0.34, 4, 10).translate(s * 0.05, -0.24, 0), color), ball(0.17, s * 0.06, -0.55, 0, PEARL, { seg: 10 })]));
-    this.legs = [-1, 1].map((s) => limb(s * 0.2, 0.62, [paint(new T.CapsuleGeometry(0.17, 0.2, 4, 10).translate(0, -0.2, 0), color), ball(0.21, 0, -0.48, -0.05, INK, { s: [1, 0.65, 1.3], seg: 10 })]));
-    this.jet = new T.Mesh(new T.ConeGeometry(0.22, 1.2, 10, 4, true).rotateX(Math.PI / 2).translate(0, 0, 0.6), flameMat()); this.jet.rotation.x = Math.PI / 2; this.jet.position.set(0, 0.75, 0.5); body.add(this.jet);
+    const NAVY = '#2b4a5c', TRIM = color === PEARL ? GOLD : PEARL, g = this.root = new T.Group(), join = (parent, x, y, z, parts) => { const j = new T.Group(); j.position.set(x, y, z); if (parts) j.add(mesh(parts)); parent.add(j); return j; };
+    const body = this.body = join(g, 0, 0.74, 0, [ball(0.36, 0, 0.03, 0, color, { s: [1.02, 0.72, 0.88], seg: 22 })]); // hips
+    const prof = [[0.3, 0], [0.385, 0.06], [0.425, 0.2], [0.44, 0.36], [0.41, 0.52], [0.33, 0.65], [0.22, 0.72]].map(([x, y]) => new T.Vector2(x, y));
+    const chest = this.chest = join(body, 0, 0.06, 0, [
+      paint(new T.LatheGeometry(new T.SplineCurve(prof).getPoints(18), 28).scale(1, 1, 0.86), color),
+      ringY(0.385, 0.062, 0.07, NAVY, { deep: 0.87, tall: 1.25 }), pad(0.17, 0.14, 0.07, 0.035, GOLD, { y: 0.07, z: -0.375 }), // belt and buckle
+      pad(0.5, 0.34, 0.12, 0.07, NAVY, { y: 0.41, z: -0.385, tilt: 0.05 }), pad(0.42, 0.26, 0.08, 0.05, PEARL, { y: 0.41, z: -0.425, tilt: 0.05 }), // chest panel
+      paint(starGeo(0.085, 0.042, 0.03, 0.015).translate(-0.09, 0.43, -0.475), GOLD, 0.35), ...[['#ff6b57', 0.47], ['#6fe0b5', 0.395], ['#45b7f0', 0.32]].map(([c, y]) => ball(0.026, 0.055, y, -0.468, c, { glow: 0.9, seg: 8 })), pad(0.07, 0.17, 0.03, 0.015, '#9db4ba', { x: 0.135, y: 0.4, z: -0.468 }),
+      ...[-1, 1].flatMap((s) => [hose(0.052, NAVY, [s * 0.2, 0.5, -0.37], [s * 0.25, 0.66, -0.24], [s * 0.25, 0.71, 0], [s * 0.24, 0.62, 0.3]), hose(0.032, NAVY, [s * 0.18, 0.27, -0.4], [s * 0.3, 0.17, -0.37], [s * 0.445, 0.22, -0.05], [s * 0.3, 0.3, 0.34])]), // straps and air hoses
+      pad(0.62, 0.64, 0.24, 0.1, NAVY, { y: 0.4, z: 0.42 }), pad(0.52, 0.54, 0.2, 0.08, PEARL, { y: 0.4, z: 0.475 }), pad(0.32, 0.13, 0.05, 0.03, color, { y: 0.52, z: 0.58 }), pad(0.32, 0.045, 0.04, 0.015, NAVY, { y: 0.37, z: 0.578 }), pad(0.32, 0.045, 0.04, 0.015, NAVY, { y: 0.28, z: 0.578 }), // backpack
+      ...[-1, 1].flatMap((s) => [puff(0.085, 0.34, s * 0.35, 0.4, 0.46, TRIM), rod(0.05, 0.085, 0.1, s * 0.35, 0.13, 0.46, NAVY)]), rod(0.018, 0.018, 0.44, 0.22, 0.9, 0.48, NAVY, { seg: 6 }), ball(0.065, 0.22, 1.14, 0.48, GOLD, { glow: 1.4, seg: 10 }),
+      ringY(0.33, 0.085, 0.72, NAVY, { deep: 0.95 }), ringY(0.3, 0.05, 0.8, GOLD),
+    ]);
+    const head = this.head = join(chest, 0, 0.76, 0, [
+      ball(0.55, 0, 0.46, 0.02, PEARL, { seg: 30 }), paint(new T.TorusGeometry(0.522, 0.05, 8, 28, 2.1).scale(1, 1, 2).rotateY(-Math.PI / 2).rotateX(0.98).translate(0, 0.46, 0.02), color), // helmet with a stripe over the top
+      paint(new T.TorusGeometry(0.4, 0.075, 12, 36).scale(1.07, 0.88, 1).translate(0, 0.45, -0.33), NAVY),
+      ...[-1, 1].flatMap((s) => [rod(0.19, 0.19, 0.1, s * 0.545, 0.44, 0.03, NAVY, { rot: [0, 0, Math.PI / 2], seg: 20 }), rod(0.12, 0.13, 0.08, s * 0.605, 0.44, 0.03, TRIM, { rot: [0, 0, Math.PI / 2], seg: 18 })]),
+    ]);
+    const visor = new T.Mesh(new T.SphereGeometry(0.43, 26, 18).scale(1, 0.83, 0.72).translate(0, 0.45, -0.3), glass); head.add(visor);
+    this.arms = [-1, 1].map((s) => {
+      const arm = join(chest, s * 0.41, 0.56, 0, [ball(0.185, 0, 0.02, 0, color, { seg: 22 }), puff(0.15, 0.16, s * 0.03, -0.15, 0, color), rod(0.163, 0.163, 0.055, s * 0.035, -0.18, 0, TRIM, { seg: 20 })]);
+      arm.fore = join(arm, s * 0.045, -0.3, 0, [ball(0.132, 0, 0, 0, color, { seg: 14 }), puff(0.142, 0.1, 0, -0.11, 0, color), ringY(0.125, 0.045, -0.22, TRIM), ball(0.165, 0, -0.34, -0.01, NAVY, { s: [0.92, 1.08, 1.05], seg: 14 }), ball(0.07, -s * 0.1, -0.31, -0.11, NAVY, { s: [1, 1.5, 1], seg: 10 })]); return arm;
+    });
+    this.legs = [-1, 1].map((s) => {
+      const leg = join(body, s * 0.195, -0.06, 0, [puff(0.182, 0.12, 0, -0.08, 0, color), rod(0.192, 0.192, 0.05, 0, -0.16, 0, TRIM, { seg: 22 })]);
+      leg.shin = join(leg, 0, -0.27, 0, [ball(0.158, 0, 0, 0, color, { seg: 14 }), pad(0.17, 0.15, 0.06, 0.05, NAVY, { y: -0.01, z: -0.175 }), puff(0.166, 0.06, 0, -0.09, 0, color), ringY(0.15, 0.05, -0.18, NAVY), ball(0.21, 0, -0.27, -0.06, NAVY, { s: [0.95, 0.72, 1.3], seg: 16 }), ball(0.215, 0, -0.355, -0.065, '#9db4ba', { s: [0.98, 0.26, 1.34], seg: 18 })]); return leg;
+    });
+    this.jet = new T.Group(); for (const s of [-1, 1]) { const f = new T.Mesh(new T.ConeGeometry(0.1, 0.95, 10, 4, true).rotateX(Math.PI / 2).translate(0, 0, 0.47), flameMat()); f.rotation.x = Math.PI / 2; f.position.set(s * 0.35, 0.1, 0.46); f.material.uniforms.uPow.value = 1; this.jet.add(f); } chest.add(this.jet);
     this.phase = 0; this.waveT = 0;
   }
   animate(dt, speed, air, jet) {
-    this.phase += dt * (3 + speed * 0.72) * (speed > 0.3 ? 1 : 0);
-    const a = Math.min(1, speed / 9) * 0.95, s = Math.sin(this.phase) * a; this.waveT = Math.max(0, this.waveT - dt);
-    const k = Math.min(1, dt * 14), to = (o, v) => { o.rotation.x += (v - o.rotation.x) * k; };
-    to(this.legs[0], air ? 0.4 : s); to(this.legs[1], air ? -0.35 : -s); to(this.arms[0], air ? -0.6 : -s * 0.8); to(this.arms[1], air ? -0.6 : s * 0.8);
-    const wv = this.waveT > 0 ? 2.5 + Math.sin(time.value * 13) * 0.4 : air ? 0.7 : 0.12;
-    this.arms[1].rotation.z += (wv - this.arms[1].rotation.z) * k; this.arms[0].rotation.z += (-(air ? 0.7 : 0.12) - this.arms[0].rotation.z) * k;
-    this.body.position.y = Math.abs(Math.sin(this.phase)) * 0.09 * a + (speed < 0.3 ? Math.sin(time.value * 2.2) * 0.015 : 0);
-    this.body.rotation.x += (-a * 0.14 - this.body.rotation.x) * k;
-    this.jet.material.uniforms.uPow.value = jet ? 1 : 0; this.jet.visible = jet;
+    const k = Math.min(1, dt * 13), to = (o, x, y, z) => { o.rotation.x += (x - o.rotation.x) * k; o.rotation.y += (y - o.rotation.y) * k; o.rotation.z += (z - o.rotation.z) * k; };
+    this.waveT = Math.max(0, this.waveT - dt); if (speed > 0.3) this.phase += dt * (3.4 + speed * 0.7);
+    const go = Math.min(1, speed / 5), run = Math.min(1, Math.max(0, speed - 7) / 7), s = Math.sin(this.phase), c = Math.cos(this.phase), t = time.value, wave = this.waveT > 0;
+    [-1, 1].forEach((side, i) => {
+      const leg = this.legs[i], arm = this.arms[i], a = s * side, b = c * side; // the two sides swing opposite ways
+      if (air) { to(leg, side > 0 ? 0.75 : 0.1, 0, side * 0.08); to(leg.shin, side > 0 ? -1.05 : -0.5, 0, 0); } else { to(leg, a * (0.55 + run * 0.4) * go, 0, 0); to(leg.shin, -(0.15 + Math.max(0, b) * (0.7 + run * 0.8)) * go, 0, 0); }
+      if (wave && side > 0) { to(arm, 0.1, 0, 2.35); to(arm.fore, 0, 0, 0.3 + Math.sin(t * 11) * 0.5); } else if (air) { to(arm, 0.25, 0, side * 0.95); to(arm.fore, 0.5, 0, 0); } else { to(arm, -a * (0.55 + run * 0.45) * go, 0, side * (0.2 + run * 0.08)); to(arm.fore, 0.18 + (0.25 + run * 1.05) * go, 0, 0); }
+    });
+    to(this.chest, -(0.05 + run * 0.17) * go, s * 0.13 * go, 0); to(this.head, (0.03 + run * 0.1) * go, -s * 0.08 * go, wave ? -0.1 : 0);
+    this.body.position.y = 0.74 + Math.abs(c) * (0.05 + run * 0.06) * go + (go < 0.1 && !air ? Math.sin(t * 2.2) * 0.008 : 0);
+    this.jet.visible = jet;
   }
 }
 
