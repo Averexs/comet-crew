@@ -1,7 +1,7 @@
 // All sound is made on the fly, so there are no audio files to load.
 const NOTE = (n) => 110 * Math.pow(2, n / 12);
 export class Sound {
-  constructor() { this.on = true; this.talk = true; this.key = 0; }
+  constructor() { this.on = true; this.talk = false; this.key = 0; }
   start() {
     if (this.ctx) { this.ctx.resume?.(); return; }
     const A = window.AudioContext || window.webkitAudioContext; if (!A) return;

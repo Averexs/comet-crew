@@ -34,7 +34,7 @@ const HOME = '0123', solo = 'solo' in document.body.dataset;
 const useCrew = (c, chosen) => { code = c; if (chosen) store.set('crew', c); if (!solo) try { history.replaceState(null, '', '#crew=' + c); } catch { /* preview pages */ } };
 if (validCode(code)) useCrew(code, true); else { const c = store.get('crew', HOME); useCrew(validCode(c) ? c : HOME); }
 const nameOf = (p) => `${NAME_A[p.a] || NAME_A[0]} ${NAME_B[p.b] || NAME_B[0]}`;
-const sound = new Sound(); sound.on = store.get('sound', true); sound.talk = store.get('talk', true);
+const sound = new Sound(); sound.on = store.get('sound', true); sound.talk = store.get('talk', false);
 $('talk').checked = sound.talk; $('talk').onchange = (e) => { sound.talk = e.target.checked; store.set('talk', sound.talk); if (!sound.talk) window.speechSynthesis?.cancel(); };
 function drawMenu() {
   $('name').textContent = nameOf(you);
