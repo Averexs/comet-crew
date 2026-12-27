@@ -1,14 +1,14 @@
-# Comet Crew. Pulls the ready-made image, so this file is all you need.
+# Cosmic Crew. Pulls the ready-made image, so this file is all you need.
 #   docker compose up -d
 # Then open http://<server-ip>:8090
 services:
-  comet-crew:
-    image: ghcr.io/averexs/comet-crew:latest
-    container_name: comet-crew
+  cosmic-crew:
+    image: ghcr.io/averexs/cosmic-crew:latest
+    container_name: cosmic-crew
     restart: unless-stopped
     ports:
       - "8090:8080"      # 8090, so it can sit next to Prisma Sky on 8080
     volumes:
-      - comet-data:/data # each crew's crystals and friends
+      - comet-data:/data # saved progress (keep this name, or progress starts over)
 volumes:
   comet-data:

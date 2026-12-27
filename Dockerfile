@@ -5,9 +5,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
 FROM node:22-alpine
-LABEL org.opencontainers.image.title="Comet Crew" \
+LABEL org.opencontainers.image.title="Cosmic Crew" \
       org.opencontainers.image.description="A peaceful multiplayer space exploration game for the browser" \
-      org.opencontainers.image.source="https://github.com/Averexs/comet-crew" \
+      org.opencontainers.image.source="https://github.com/Averexs/cosmic-crew" \
       org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production PORT=8080 DATA_DIR=/data RUN_AS=1000:1000
 WORKDIR /app

@@ -1,4 +1,4 @@
-// Packs the whole game into one file, dist/comet-crew-solo.html, for a quick look without a server.
+// Packs the whole game into one file, dist/cosmic-crew-solo.html, for a quick look without a server.
 // It plays alone: flying with a crew needs the real server (npm start).
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -9,4 +9,4 @@ const icon = 'data:image/svg+xml,' + encodeURIComponent(readFileSync('public/ico
 const html = readFileSync('public/index.html', 'utf8').replace(/<link rel="preload".*\n/, '').replace(/<link rel="(apple-touch-icon|manifest)".*\n/g, '').replace('href="icon.svg"', () => `href="${icon}"`)
   .replace('<link rel="stylesheet" href="style.css">', () => `<style>${css}</style>`).replace('<body class="loading">', '<body class="loading" data-solo>')
   .replace('<script type="module" src="js/main.js"></script>', () => `<script type="module">${js}</script>`);
-mkdirSync('dist', { recursive: true }); writeFileSync('dist/comet-crew-solo.html', html); console.log('dist/comet-crew-solo.html', Math.round(html.length / 1024) + ' KB');
+mkdirSync('dist', { recursive: true }); writeFileSync('dist/cosmic-crew-solo.html', html); console.log('dist/cosmic-crew-solo.html', Math.round(html.length / 1024) + ' KB');

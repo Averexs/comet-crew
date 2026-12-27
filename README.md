@@ -1,4 +1,4 @@
-# Comet Crew
+# Cosmic Crew
 
 A peaceful space exploration game for the browser that you play together. Fly between eight little worlds and the Sun, land, walk around, make friends with the animals, and find 67 star crystals to relight the lighthouse in space.
 
@@ -30,14 +30,14 @@ You don't need to clone this repo. Save this as `docker-compose.yml` in an empty
 
 ```yaml
 services:
-  comet-crew:
-    image: ghcr.io/averexs/comet-crew:latest
-    container_name: comet-crew
+  cosmic-crew:
+    image: ghcr.io/averexs/cosmic-crew:latest
+    container_name: cosmic-crew
     restart: unless-stopped
     ports:
       - "8090:8080"      # 8090, so it can sit next to Prisma Sky on 8080
     volumes:
-      - comet-data:/data # each crew's crystals and friends
+      - comet-data:/data # saved progress (keep this name, or progress starts over)
 volumes:
   comet-data:
 ```
@@ -66,7 +66,7 @@ location / {
 }
 ```
 
-It also works in a subfolder such as `example.com/comet/` if the proxy strips the folder name.
+It also works in a subfolder such as `example.com/cosmic/` if the proxy strips the folder name.
 
 ## Controls
 

@@ -62,7 +62,7 @@ test('bad messages are ignored and crews have a size limit', async () => {
 test('only the game files are served', async () => {
   const s = await startServer({ port: 0, dataDir: dir() }), u = `http://127.0.0.1:${s.port}`;
   try {
-    assert.match(await (await fetch(u + '/')).text(), /Comet Crew/); assert.equal((await fetch(u + '/js/main.js')).headers.get('content-type'), 'text/javascript; charset=utf-8');
+    assert.match(await (await fetch(u + '/')).text(), /Cosmic Crew/); assert.equal((await fetch(u + '/js/main.js')).headers.get('content-type'), 'text/javascript; charset=utf-8');
     const src = (await (await fetch(u + '/')).text()).match(/src="(v-[0-9a-f]+\/js\/main\.js)"/)[1]; assert.equal((await fetch(u + '/' + src)).status, 200); // files get a new address on every update
     assert.notEqual((await fetch(u + '/v-abc/../../package.json')).status, 200); assert.notEqual((await fetch(u + '/v-abc/%2e%2e%2f%2e%2e%2fpackage.json')).status, 200);
     for (const p of ['/../server/index.js', '/%2e%2e/package.json', '/..%2fpackage.json', '/js', '/nope', '/%00', '/%E0%A4%A']) assert.notEqual((await fetch(u + p)).status, 200, p);

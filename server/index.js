@@ -1,4 +1,4 @@
-// Comet Crew server: serves the game's files and passes messages between players.
+// Cosmic Crew server: serves the game's files and passes messages between players.
 import http from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -235,7 +235,7 @@ function dropRoot(dir) {
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   dropRoot(process.env.DATA_DIR || './data');
   const s = await startServer({ port: Number(process.env.PORT) || 8080, dataDir: process.env.DATA_DIR || './data' });
-  console.log(`Comet Crew is running: http://localhost:${s.port}`);
+  console.log(`Cosmic Crew is running: http://localhost:${s.port}`);
   let closing = false;
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, async () => { if (closing) return; closing = true; await s.close(); process.exit(0); });
 }
