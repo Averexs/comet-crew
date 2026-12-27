@@ -15,7 +15,7 @@ async function player(port, crew, extra = {}) {
   const p = { ws, box, send: (m) => ws.send(JSON.stringify(m)),
     async get(t, ms = 1500) { const end = Date.now() + ms; for (;;) { const i = box.findIndex((m) => m.t === t); if (i >= 0) return box.splice(i, 1)[0]; const left = end - Date.now(); if (left <= 0) throw new Error('no message: ' + t); await new Promise((r) => { const k = setTimeout(r, left); wake = () => { clearTimeout(k); r(); }; }); } },
     async none(t, ms = 250) { await new Promise((r) => setTimeout(r, ms)); assert.ok(!box.some((m) => m.t === t), 'unexpected ' + t); } };
-  p.send({ t: 'join', crew, a: 1, b: 2, c: 3, ...extra }); return p;
+  p.send({ t: 'join', crew, a: 1, b: 2, c: 3, h: 2, ...extra }); return p;
 }
 const state = (x) => [0, x, 2, 3, 0, 0, 0, 1, 4, 5, 6, 0, 0, 0, 1, -1, 0.5, 0];
 
@@ -23,7 +23,7 @@ test('players in one crew see each other, other crews do not', async () => {
   const s = await startServer({ port: 0, dataDir: dir() });
   try {
     const a = await player(s.port, '0123'); assert.equal((await a.get('hi')).players.length, 0);
-    const b = await player(s.port, '0123'), hi = await b.get('hi'); assert.deepEqual(hi.players[0], { id: hi.players[0].id, a: 1, b: 2, c: 3 });
+    const b = await player(s.port, '0123'), hi = await b.get('hi'); assert.deepEqual(hi.players[0], { id: hi.players[0].id, a: 1, b: 2, c: 3, h: 2 });
     const c = await player(s.port, '0124'); await c.get('hi');
     assert.equal((await a.get('in')).p.id, hi.id);
     b.send({ t: 's', s: state(42) }); const m = await a.get('s'); assert.equal(m.l[0][0], hi.id); assert.equal(m.l[0][2], 42);
