@@ -7,7 +7,7 @@ import { createGzip } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { CRYSTALS, FRIENDS, NAME_A, NAME_B, COLORS, PICTURES, MAX_CREW } from '../public/js/world.js';
+import { CRYSTALS, FRIENDS, NAME_A, NAME_B, COLORS, SHIPS, PICTURES, MAX_CREW } from '../public/js/world.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -156,13 +156,13 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
         if (c.players.size >= MAX_CREW) { send(ws, { t: 'full' }); ws.close(); return; }
         clearTimeout(joinBy);
         crew = c; crew.seen = now;
-        me = { id: nextId++, ws, a: isInt(m.a, NAME_A.length) ? m.a : 0, b: isInt(m.b, NAME_B.length) ? m.b : 0, c: isInt(m.c, COLORS.length) ? m.c : 0, s: null };
+        me = { id: nextId++, ws, a: isInt(m.a, NAME_A.length) ? m.a : 0, b: isInt(m.b, NAME_B.length) ? m.b : 0, c: isInt(m.c, COLORS.length) ? m.c : 0, h: isInt(m.h, SHIPS.length) ? m.h : 0, s: null };
         // someone reconnecting brings back anything they found while the connection was down
         if (m.epoch === crew.epoch) {
           for (const i of Array.isArray(m.crystals) ? m.crystals : []) if (isInt(i, CRYSTALS) && !crew.crystals.has(i)) { crew.crystals.add(i); cast(crew, { t: 'got', i, by: me.id }); save(); }
           for (const i of Array.isArray(m.friends) ? m.friends : []) if (isInt(i, FRIENDS.length) && !crew.friends.has(i)) { crew.friends.add(i); cast(crew, { t: 'pal', i, by: me.id }); save(); }
         }
-        const pub = (p) => ({ id: p.id, a: p.a, b: p.b, c: p.c });
+        const pub = (p) => ({ id: p.id, a: p.a, b: p.b, c: p.c, h: p.h });
         send(ws, { t: 'hi', id: me.id, epoch: crew.epoch, now, crystals: [...crew.crystals], friends: [...crew.friends], players: [...crew.players.values()].map(pub) });
         cast(crew, { t: 'in', p: pub(me) });
         crew.players.set(me.id, me);

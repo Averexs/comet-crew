@@ -2,35 +2,45 @@ import * as T from '../vendor/three.js';
 import { solid, glass, flameMat, paint, merge, ball, rod, time, WORLD_VERT, GLSL_NOISE } from './materials.js';
 import { STATION, BELT, BELT_N, SUN_R } from './world.js';
 import { rng } from './noise.js';
+import SHIP_DATA from './ship-data.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z);
 const mesh = (list, o = {}) => { const m = new T.Mesh(Array.isArray(list) ? merge(list) : list, solid); m.castShadow = o.cast !== false; m.receiveShadow = !!o.recv; return m; };
 const INK = '#24404f', PEARL = '#f4f7ee', GOLD = '#ffc145';
 
-// ---- the player's ship: a chubby rocket plane, nose toward -Z ----
-export class Ship {
-  constructor(color) {
-    const g = this.root = new T.Group(), body = [], dark = new T.Color(color).multiplyScalar(0.7);
-    const prof = [[0, 3.6], [0.35, 3.45], [0.8, 2.9], [1.2, 2], [1.42, 0.8], [1.45, -0.4], [1.25, -1.6], [0.95, -2.4], [0.8, -2.5], [0, -2.5]].map(([x, y]) => new T.Vector2(x, y)).reverse();
-    const lathe = (from, to, c, grow = 1) => { const pts = []; for (let i = 0; i <= 14; i++) { const y = from + (to - from) * (i / 14); let k = 1; while (k < prof.length - 1 && prof[k].y < y) k++; const a = prof[k - 1], b = prof[k], t = b.y === a.y ? 1 : Math.min(1, Math.max(0, (y - a.y) / (b.y - a.y))); pts.push(new T.Vector2((a.x + (b.x - a.x) * t) * grow, y)); } return paint(new T.LatheGeometry(pts, 28).rotateX(-Math.PI / 2), c); };
-    body.push(ball(0.97, 0, 0, 2.3, dark, { s: [1, 1, 0.5] }), rod(0.5, 0.62, 0.3, 0, 0, 2.75, INK, { rot: [Math.PI / 2, 0, 0], seg: 18 }), lathe(-2.5, 3.6, color), lathe(2.35, 3.62, PEARL, 1.02), lathe(-1.75, -1.25, PEARL, 1.03));
-    for (const s of [-1, 1]) {
-      const w = new T.Shape(); w.moveTo(0, 1.2); w.quadraticCurveTo(2.4, 0.4, 2.7, -1.1); w.quadraticCurveTo(2.75, -1.7, 2.1, -1.7); w.lineTo(0, -1.5);
-      const wing = new T.ExtrudeGeometry(w, { depth: 0.16, bevelEnabled: true, bevelSize: 0.1, bevelThickness: 0.1, bevelSegments: 3, curveSegments: 10 });
-      wing.rotateX(-Math.PI / 2); if (s < 0) { wing.scale(-1, 1, 1); const ix = wing.attributes.position; for (let i = 0; i < ix.count; i += 3) for (const at of [wing.attributes.position, wing.attributes.normal]) { const a = [at.getX(i), at.getY(i), at.getZ(i)]; at.setXYZ(i, at.getX(i + 1), at.getY(i + 1), at.getZ(i + 1)); at.setXYZ(i + 1, ...a); } }
-      body.push(paint(wing.translate(s * 0.9, -0.35, 0), PEARL), ball(0.3, s * 3.45, -0.25, 1.3, s < 0 ? '#ff6b57' : '#6fe0b5', { glow: 1.6, seg: 12 }));
-      body.push(rod(0.5, 0.62, 1.7, s * 1.55, -0.1, 1.5, dark, { rot: [Math.PI / 2, 0, 0], seg: 16 }), rod(0.52, 0.52, 0.22, s * 1.55, -0.1, 2.35, INK, { rot: [Math.PI / 2, 0, 0], seg: 16 }), ball(0.5, s * 1.55, -0.1, 0.7, dark, { seg: 14 }));
-      body.push(rod(0.07, 0.07, 1.1, s * 0.85, -1.55, 0.6, INK, { seg: 8 }), ball(0.26, s * 0.85, -2.05, 0.6, INK, { s: [1, 0.5, 1.2], seg: 10 }));
-    }
-    body.push(rod(0.07, 0.07, 1.1, 0, -1.5, -1.6, INK, { seg: 8 }), ball(0.26, 0, -2.05, -1.6, INK, { s: [1, 0.5, 1.2], seg: 10 }));
-    const fin = new T.ExtrudeGeometry(new T.Shape([[0, 0], [1.5, 0], [1.75, 1.7], [1.05, 1.7]].map(([x, y]) => new T.Vector2(x, y))), { depth: 0.14, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2 });
-    body.push(paint(fin.rotateY(-Math.PI / 2).translate(0.07, 1, 0.8), PEARL));
-    this.body = mesh(body); g.add(this.body);
-    const dome = new T.Mesh(new T.SphereGeometry(0.98, 24, 16).scale(0.92, 0.85, 1.35).translate(0, 0.98, -0.25), glass); dome.castShadow = true; g.add(dome);
-    this.pilot = mesh([ball(0.42, 0, 1.2, -0.25, PEARL, { seg: 12 })], { cast: false });
-    this.flames = [-1.55, 1.55].map((x) => { const m = new T.Mesh(new T.ConeGeometry(0.44, 3.4, 14, 6, true).rotateX(Math.PI / 2).translate(0, 0, 1.7), flameMat()); m.position.set(x, -0.1, 2.4); g.add(m); return m; });
+// ---- ships: hand-made models by Quaternius (CC0), repainted in the player's color ----
+const unpack = (text, Type) => { const b = atob(text), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Type(u.buffer); };
+const PAINT = { ink: INK, deep: '#132a36', glass: '#2f9fc4', pearl: PEARL, steel: '#9db4ba' };
+const made = new Map(); // models are shared between players with the same ship and color
+function model(d, key, color) {
+  if (made.has(key + color)) return made.get(key + color);
+  const g = new T.BufferGeometry(), first = made.get(key), pts = unpack(d.pos, Int16Array), n = pts.length / 3;
+  if (first) { g.setIndex(first.index); for (const k in first.attributes) if (k !== 'color') g.setAttribute(k, first.attributes[k]); } else {
+    g.setIndex(new T.BufferAttribute(unpack(d.idx, Uint16Array), 1));
+    g.setAttribute('position', new T.BufferAttribute(Float32Array.from(pts, (v) => (v / 32767) * d.scale), 3)); g.setAttribute('normal', new T.BufferAttribute(Float32Array.from(unpack(d.nor, Int8Array), (v) => v / 127), 3));
+    g.setAttribute('glow', new T.BufferAttribute(new Float32Array(n), 1)); g.setAttribute('sway', new T.BufferAttribute(new Float32Array(n), 1));
+    made.set(key, g);
+  }
+  const paints = d.paint.map((p) => { const c = new T.Color(p === 'main' || p === 'dark' ? color : PAINT[p] || p); return p === 'dark' ? c.multiplyScalar(0.55) : c; }), col = new Float32Array(n * 3);
+  unpack(d.ink, Uint8Array).forEach((p, i) => paints[p].toArray(col, i * 3)); g.setAttribute('color', new T.BufferAttribute(col, 3)); made.set(key + color, g); return g;
+}
+// where each ship's engines are [x, y, z, size], how far to lift it, and where its landing legs go [x, belly height, z]
+const HULLS = [
+  { jets: [[0.93, 0.47, 1.05, 0.42], [-0.93, 0.47, 1.05, 0.42], [0.8, -1.7, 1.35, 0.48], [-0.8, -1.7, 1.35, 0.48]], up: 0.2, legs: [] },
+  { jets: [[0.5, 0, 1.45, 0.42], [-0.5, 0, 1.45, 0.42]], up: 0, legs: [[0, -0.95, -1.1], [0.85, -0.85, 0.7], [-0.85, -0.85, 0.7]] },
+  { jets: [[0, -0.15, 3.95, 0.62]], up: 0, legs: [[0, -0.4, -1.2], [0.9, -0.5, 2.6], [-0.9, -0.5, 2.6]] },
+  { jets: [[0, 0, 2.7, 0.56], [1.55, 0, 2.15, 0.32], [-1.55, 0, 2.15, 0.32]], up: 0, legs: [[0, -0.6, -1.3], [0.8, -0.7, 1.3], [-0.8, -0.7, 1.3]] },
+];
+export class Ship { // nose toward -Z, landing gear touches the ground at y = -2.15
+  constructor(color, kind = 0) {
+    const g = this.root = new T.Group(), H = HULLS[kind] || HULLS[0], body = new T.Mesh(model(SHIP_DATA[kind] || SHIP_DATA[0], 'ship' + kind, color), solid); body.castShadow = body.receiveShadow = true; body.position.y = H.up; g.add(body);
+    this.jets = H.jets.map(([x, y, z, r]) => [x, y + H.up, z, r]);
+    this.flames = this.jets.map(([x, y, z, r]) => { const m = new T.Mesh(new T.ConeGeometry(r, 3.4, 14, 6, true).rotateX(Math.PI / 2).translate(0, 0, 1.7), flameMat()); m.position.set(x, y, z); g.add(m); return m; });
+    if (H.legs.length) { this.legs = mesh(H.legs.flatMap(([x, y, z]) => [rod(0.08, 0.08, 2.05 + y, x, (y - 2.05) / 2, z, INK, { seg: 8 }), ball(0.3, x, -2.03, z, INK, { s: [1, 0.42, 1.2], seg: 10 })])); g.add(this.legs); }
+    this.down = 1;
   }
   power(v, rainbow) { for (const f of this.flames) { f.material.uniforms.uPow.value = v; f.material.uniforms.uHue.value = rainbow ? 1 : 0; f.visible = v > 0.01; } }
+  gear(out, dt) { if (!this.legs) return; this.down += ((out ? 1 : 0) - this.down) * Math.min(1, dt * 5); const k = Math.max(0.01, this.down); this.legs.scale.set(1, k, 1); this.legs.position.y = -0.4 * (1 - k); this.legs.visible = this.down > 0.03; } // legs fold away in flight
 }
 
 // ---- astronaut, about 2.2 units tall, feet at the origin, facing -Z ----

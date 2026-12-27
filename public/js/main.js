@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js';
-import { PLANETS, STATION, SPAWN, SUN_R, SUN, BELT, CRYSTALS, MILESTONES, PER_WORLD, RING_N, LANDABLE, FRIENDS, NAME_A, NAME_B, COLORS, PICTURES } from './world.js';
+import { PLANETS, STATION, SPAWN, SUN_R, SUN, BELT, CRYSTALS, MILESTONES, PER_WORLD, RING_N, LANDABLE, FRIENDS, NAME_A, NAME_B, COLORS, SHIPS, PICTURES } from './world.js';
 import { clamp, lerp, smooth, rng } from './noise.js';
 import { time, crystalMat, beamMat, Sparks } from './materials.js';
 import { Planet, PROPS, sunMat } from './planets.js';
@@ -26,7 +26,7 @@ addEventListener('pointerdown', (e) => { const t = e.pointerType !== 'mouse'; if
 
 // ---------------------------------------------------------------- start screen
 const pick = (n) => Math.floor(Math.random() * n);
-const you = Object.assign({ a: pick(12), b: pick(12), c: pick(5) }, store.get('you', {}));
+const you = Object.assign({ a: pick(12), b: pick(12), c: pick(5), h: pick(SHIPS.length) }, store.get('you', {}));
 const validCode = (c) => typeof c === 'string' && /^[0-8]{4}$/.test(c);
 let code = (location.hash.match(/crew=(\d{4})/) || [])[1];
 // The plain address puts everyone in the same home crew. Picking other pictures, or following an invite link, is remembered.
@@ -39,6 +39,7 @@ $('talk').checked = sound.talk; $('talk').onchange = (e) => { sound.talk = e.tar
 function drawMenu() {
   $('name').textContent = nameOf(you);
   $('colors').replaceChildren(...COLORS.map((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', c); b.ariaLabel = ['Red', 'Yellow', 'Green', 'Blue', 'Pink', 'White', 'Purple'][i]; b.setAttribute('aria-pressed', i === you.c); b.onclick = () => { you.c = i; keep(); sound.click(); drawMenu(); $('colors').children[i].focus(); me?.recolor(); }; return b; }));
+  $('ships').replaceChildren(...SHIPS.map((s, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', i === you.h); if (ready) b.append(shipPic(i, you.c)); b.append(s); b.onclick = () => { you.h = i; keep(); sound.click(); drawMenu(); $('ships').children[i].focus(); me?.recolor(); }; return b; }));
   $('code').replaceChildren(...[...code].map((d, i) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = PIC[PICTURES[d]]; b.ariaLabel = `Picture ${i + 1}: ${PICTURES[d]}. Change it`; b.onclick = () => { useCrew(code.slice(0, i) + ((+d + 1) % PICTURES.length) + code.slice(i + 1), true); sound.click(); drawMenu(); $('code').children[i].focus(); }; return b; }));
 }
 // an invite link pasted into a tab that already has the game open
@@ -154,15 +155,16 @@ function moveCreatures(dt, T0) {
 // ---------------------------------------------------------------- players
 class Player {
   constructor(info) { this.info = info; this.build(); this.buf = []; this.trailT = 0; this.power = 0; this.stepT = 0; }
-  build() { this.shipM = new Ship(COLORS[this.info.c]); this.man = new Astronaut(COLORS[this.info.c]); scene.add(this.shipM.root, this.man.root); }
+  build() { this.shipM = new Ship(COLORS[this.info.c], this.info.h); this.man = new Astronaut(COLORS[this.info.c]); scene.add(this.shipM.root, this.man.root); }
   remove() { scene.remove(this.shipM.root, this.man.root); this.mark?.remove(); }
   recolor() { const a = this.shipM.root, b = this.man.root; this.remove(); this.mark = null; this.build(); for (const [n, o] of [[this.shipM.root, a], [this.man.root, b]]) { n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.visible = o.visible; } }
   trail(dt) { // sparkles behind the ship, fancier as the crew finds more crystals
     this.shipM.power(this.power, level >= 2);
+    const [P] = nearest(this.shipM.root.position), d = v1.copy(this.shipM.root.position).sub(P.center), l = d.length(); this.shipM.gear(P.land && l - P.ground(d.divideScalar(l)) < 13, dt);
     if (this.power < 0.15) return; this.trailT -= dt; if (this.trailT > 0) return; this.trailT = level >= 1 ? 0.016 : 0.03;
     const s = this.shipM.root;
-    for (const x of [-1.55, 1.55]) {
-      v1.set(x, -0.1, 4).applyQuaternion(s.quaternion).add(s.position); v2.set(0, 0, 6).applyQuaternion(s.quaternion);
+    for (const [x, y, z] of this.shipM.jets) {
+      v1.set(x, y, z + 1.6).applyQuaternion(s.quaternion).add(s.position); v2.set(0, 0, 6).applyQuaternion(s.quaternion);
       const c = level >= 2 ? tmpC.setHSL((time.value * 0.5 + x * 0.05) % 1, 0.9, 0.6) : level >= 3 ? tmpC.set('#ffd15c') : tmpC.set(this.info.c === 5 ? '#ffc145' : COLORS[this.info.c]);
       sparks.add(v1.x, v1.y, v1.z, v2.x + rnd(2), v2.y + rnd(2), v2.z + rnd(2), c.r, c.g, c.b, level >= 1 ? 1.6 : 0.8, (level >= 1 ? 0.9 : 0.7) * (0.6 + Math.random()));
     }
@@ -482,6 +484,18 @@ function makePictures() { // little portraits for the dock and the friends book,
   CREATURES.forEach((f) => { const x = f(); const w = !!x.whale, k = w ? 8.5 : 1.22; x.move(0.4, false); x.g.position.copy(spot); x.g.rotation.set(0, 1.05, 0); scene.add(x.g); const mid = v2.copy(spot); mid.y += w ? 0.5 : x.voice === 900 ? 2 : 1.2; c.near = 0.5; c.far = 200; c.position.copy(mid).add(v3.set(-5.6 * k, 1.5 * k, 1.2 * k)); c.lookAt(mid); c.updateProjectionMatrix(); palPics.push(snap('#17495b')); scene.remove(x.g); });
   hide.forEach((h) => { h.visible = true; }); scene.background = bg; renderer.setClearColor('#000000', 1);
 }
+// pictures of each ship for the start menu, in the color you picked
+const shipPics = new Map(); let studio;
+function shipPic(h, c) {
+  const key = h + '-' + c; if (!shipPics.has(key)) {
+    const W = 480, H = 340; if (!studio) { studio = { scene: new T.Scene(), cam: new T.PerspectiveCamera(17, W / H, 1, 80), rt: new T.WebGLRenderTarget(W, H, { samples: 4 }) }; studio.scene.background = new T.Color('#0f3443'); studio.scene.add(new T.DirectionalLight('#fff1dc', 2.6), new T.AmbientLight('#cfe6ee', 1.5)); }
+    const at = V(500, -260, 0), s = new Ship(COLORS[c], h), g = new T.Group(); s.power(0); s.gear(false, 1); g.add(s.root); g.position.copy(at); g.rotation.y = Math.PI / 2 - 0.55; studio.scene.add(g);
+    studio.cam.position.copy(at).add(v1.set(-21, 7, 0)); studio.cam.lookAt(v2.copy(at)); studio.scene.updateMatrixWorld(true); renderer.setRenderTarget(studio.rt); renderer.render(studio.scene, studio.cam); renderer.setRenderTarget(null);
+    const px = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(studio.rt, 0, 0, W, H, px); studio.scene.remove(g);
+    const o = document.createElement('canvas'); o.width = W; o.height = H; const x = o.getContext('2d'), im = x.createImageData(W, H), lut = Uint8Array.from({ length: 256 }, (_, i) => 255 * (i / 255) ** (1 / 2.2)); for (let y = 0; y < H; y++) for (let i = 0; i < W * 4; i++) im.data[y * W * 4 + i] = i % 4 === 3 ? 255 : lut[px[(H - 1 - y) * W * 4 + i]]; x.putImageData(im, 0, 0); shipPics.set(key, o);
+  }
+  return shipPics.get(key);
+}
 function buildDock() {
   $('dock').replaceChildren(...PLACES.map((D, i) => { const b = document.createElement('button'), n = document.createElement('b'), l = document.createElement('span'); n.textContent = (i + 1) % 10; l.className = 'left'; b.append(n, D.station ? stationPic : thumbs[D.planet], D.short || D.name, l); b.onclick = () => { goTo(i); b.blur(); }; return b; }));
 }
@@ -643,7 +657,7 @@ $('resetYes').onclick = () => { $('reset').close(); if (net.online) net.send({ t
   for (let i = 0; i < PLANETS.length; i++) { $('go').textContent = `Building ${PLANETS[i].name}…`; await breathe(); const P = new Planet(i); planets.push(P); scene.add(P.group); }
   $('go').textContent = 'Waking the animals…'; await breathe(); belt = new Belt(PROPS.rock.geo ||= PROPS.rock.make()); scene.add(belt.mesh); buildCrystals(); drawCrystals(); buildCreatures(); newMe();
   herd.forEach((c) => { c.g.visible = false; }); me.man.root.visible = false; makePictures(); buildDock(); scene.background = bakeSky(renderer, small ? 640 : 1024); resize();
-  step(0.016); composer.render(); ready = true; $('go').disabled = false; $('go').textContent = 'Blast off!'; document.body.classList.remove('loading');
+  step(0.016); composer.render(); ready = true; drawMenu(); $('go').disabled = false; $('go').textContent = 'Blast off!'; document.body.classList.remove('loading');
   if (!still) { last = performance.now(); requestAnimationFrame(loop); }
 })().catch((e) => { console.error(e); $('go').textContent = 'Something went wrong. Reload the page to try again'; });
 
