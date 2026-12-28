@@ -37,6 +37,8 @@ legend { font-weight: 800; font-size: 20px; padding: 0 0 8px; }
 .big:active { transform: translateY(5px); box-shadow: 0 2px 0 #c17d10; }
 .big:disabled { background: #7c9aa1; color: #0b2733; box-shadow: 0 7px 0 #4e6b73; cursor: progress; }
 #more { display: flex; gap: 8px 24px; flex-wrap: wrap; font-size: 16px; color: #cfe5e8; }
+#more #flipBox { display: none; }
+.touch #more #flipBox, .gamepad #more #flipBox { display: flex; }
 #more label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--gold); }
 

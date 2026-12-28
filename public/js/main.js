@@ -37,6 +37,7 @@ if (validCode(code)) useCrew(code, true); else { const c = store.get('crew', HOM
 const nameOf = (p) => `${NAME_A[p.a] || NAME_A[0]} ${NAME_B[p.b] || NAME_B[0]}`;
 const sound = new Sound(); sound.on = store.get('sound', true); sound.talk = store.get('talk', false);
 $('talk').checked = sound.talk; $('talk').onchange = (e) => { sound.talk = e.target.checked; store.set('talk', sound.talk); if (!sound.talk) window.speechSynthesis?.cancel(); };
+let flip = store.get('flip', false) ? -1 : 1; $('flip').checked = flip < 0; $('flip').onchange = (e) => { flip = e.target.checked ? -1 : 1; store.set('flip', flip < 0); }; // joysticks only, and only in the ship
 function drawMenu() {
   $('name').textContent = nameOf(you);
   $('colors').replaceChildren(...COLORS.map((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', c); b.ariaLabel = ['Red', 'Yellow', 'Green', 'Blue', 'Pink', 'White', 'Purple'][i]; b.setAttribute('aria-pressed', i === you.c); b.onclick = () => { you.c = i; keep(); sound.click(); drawMenu(); $('colors').children[i].focus(); me?.recolor(); }; return b; }));
@@ -255,7 +256,7 @@ $('worldsBtn').onclick = () => openWorlds(!$('dock').classList.contains('open'))
 function touchControls() {
   const l = Math.hypot(pad.x, pad.y), live = l > 0.16, c = { kx: 0, mx: 0, my: 0, stick: live, space: false }, ease = (v) => Math.sign(v) * Math.abs(v) ** 1.5;
   if (me.mode === 'foot') { c.space = pad.main; if (live) { c.kx = ease(pad.x) * 0.85; c.s = pad.y > 0.65; c.w = !c.s; c.shift = l > 0.97 && pad.y < -0.6; } }
-  else { c.w = pad.main; c.space = pad.fast; if (live) { c.mx = ease(pad.x); c.my = ease(pad.y); } }
+  else { c.w = pad.main; c.space = pad.fast; if (live) { c.mx = ease(pad.x); c.my = ease(pad.y) * flip; } }
   return c;
 }
 // Game controllers. The on-screen hints follow whatever was used last: controller, mouse and keys, or fingers.
@@ -299,7 +300,7 @@ function padMenu(root, hit, dt) {
 function padControls() {
   const main = gp.held(0, 7), live = !!(gp.lx || gp.ly), ease = (v) => Math.sign(v) * Math.abs(v) ** 1.5, c = { kx: 0, mx: 0, my: 0, stick: live, space: false }; if (dialogOpen()) return { ...c, stick: false };
   if (me.mode === 'foot') { c.space = main; if (live) { c.kx = ease(gp.lx) * 0.85; c.s = gp.ly > 0.65; c.w = !c.s; c.shift = gp.ly < -0.9; } }
-  else { c.w = main; c.space = gp.held(5); c.s = gp.held(6); if (live) { c.mx = ease(gp.lx); c.my = ease(gp.ly); } }
+  else { c.w = main; c.space = gp.held(5); c.s = gp.held(6); if (live) { c.mx = ease(gp.lx); c.my = ease(gp.ly) * flip; } }
   const k = keyControls(); for (const n of ['w', 's', 'up', 'down', 'space', 'shift']) c[n] ||= k[n]; c.kx = clamp(c.kx + k.kx, -1, 1);
   return c;
 }

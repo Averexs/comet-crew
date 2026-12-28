@@ -46,7 +46,7 @@ export function nextIn(root, from, dx, dy) {
   for (const e of root.querySelectorAll('button:not(:disabled), input')) {
     if (e === from || e.id === 'invite') continue; const r = e.getBoundingClientRect(); if (!r.width) continue; // copying the link needs a real click or tap
     const x = r.x + r.width / 2 - x0, y = r.y + r.height / 2 - y0, along = x * dx + y * dy, off = Math.abs(x * dy) + Math.abs(y * dx);
-    if (along < 6 || (dx && off > 30)) continue; const d = along + off * (dy ? 0.35 : 2); if (d < bd) { bd = d; best = e; }
+    if (along < 6 || (dx && off > 22)) continue; const d = along + off * (dy ? 0.35 : 2); if (d < bd) { bd = d; best = e; }
   }
   return best;
 }

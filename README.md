@@ -103,6 +103,8 @@ Xbox, PlayStation, Switch and Steam Deck controls work as soon as you press some
 | D-pad left and right, then A | Pick a world or a friend and fly there | Same |
 | D-pad up, View, Menu | Show the buttons, friends book, menu | Same |
 
+To swap up and down on the left stick while flying, tick **Flip up and down when flying** in the menu. It is remembered on each device and works for the on-screen joystick too.
+
 In the menus, move with the stick or d-pad, choose with A and go back with B.
 
 On a Steam Deck, open the game in a browser and set its controller layout in Steam to **Gamepad with Mouse Trackpad**. If something doesn't respond, choose **Test controller** in the menu to see what the game receives. If Chrome from the Discover app doesn't notice the controls, run this once in Desktop Mode and restart Chrome: `flatpak --user override --filesystem=/run/udev:ro com.google.Chrome`
