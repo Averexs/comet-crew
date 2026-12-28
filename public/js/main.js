@@ -367,7 +367,6 @@ function walk(dt) {
   } else F.ground = false;
   F.pos.copy(next).multiplyScalar(r).add(P.center); F.up.copy(next); flat(F.fwd, next); look(F.fwd, next, F.quat);
   F.stepT = (F.stepT || 0) + Math.abs(F.v) * dt; if (F.ground && F.stepT > 3.1) { F.stepT = 0; sound.step(wet); if (wet) { v4.copy(F.pos); sparks.burst(v4, 5, 3, [new T.Color('#bfeaff')], 0.5, 0.5); } }
-  if (F.jet) { v4.copy(F.pos).addScaledVector(next, 0.5).addScaledVector(F.fwd, -0.5); sparks.add(v4.x, v4.y, v4.z, -next.x * 5 + rnd(2), -next.y * 5 + rnd(2), -next.z * 5 + rnd(2), 1, 0.7, 0.3, 0.5, 0.6); }
   me.power = 0;
   if (me.call) { // the ship flies over when you call it
     const C = me.call, S = me.ship; C.t = Math.min(1, C.t + dt / 2.4); const e = C.t * C.t * (3 - 2 * C.t); q1.setFromUnitVectors(C.d0, C.d1); v1.copy(C.d0).applyQuaternion(new T.Quaternion().slerp(q1, e));
