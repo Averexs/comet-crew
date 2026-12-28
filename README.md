@@ -105,7 +105,7 @@ Xbox, PlayStation, Switch and Steam Deck controls work as soon as you press some
 
 In the menus, move with the stick or d-pad, choose with A and go back with B.
 
-On a Steam Deck, open the game in a browser and set its controller layout in Steam to a gamepad one. If Chrome from the Discover app doesn't notice the controls, run this once in Desktop Mode and restart Chrome: `flatpak --user override --filesystem=/run/udev:ro com.google.Chrome`
+On a Steam Deck, open the game in a browser and set its controller layout in Steam to **Gamepad with Mouse Trackpad**. If something doesn't respond, choose **Test controller** in the menu to see what the game receives. If Chrome from the Discover app doesn't notice the controls, run this once in Desktop Mode and restart Chrome: `flatpak --user override --filesystem=/run/udev:ro com.google.Chrome`
 
 Click a friend's name at the top right to fly to them.
 

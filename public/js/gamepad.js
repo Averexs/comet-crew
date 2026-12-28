@@ -4,14 +4,17 @@ const DEAD = 0.2, STANDARD = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 8: 6, 9: 7, 1
 const live = (x = 0, y = 0) => { const l = Math.hypot(x, y); if (l < DEAD) return [0, 0]; const k = Math.min(1, (l - DEAD) / (0.95 - DEAD)) / l; return [x * k, y * k]; };
 
 export class Pads {
-  constructor() { this.id = null; this.down = new Set(); this.eaten = new Set(); this.lx = this.ly = this.rx = this.ry = 0; this.name = ''; }
+  constructor() { this.list = []; this.rest = new Map(); this.steam = false; this.down = new Set(); this.eaten = new Set(); this.lx = this.ly = this.rx = this.ry = 0; this.name = ''; }
   // Returns the buttons that were pressed since last time.
   read() {
     let list = []; try { list = document.hidden ? [] : [...(navigator.getGamepads?.() || [])].filter((g) => g?.connected); } catch { /* not allowed here */ }
-    const all = list.map((g) => [g, this.parse(g)]), busy = ([, s]) => s.down.size || s.lx || s.ly || s.rx || s.ry;
-    const mine = all.find(([g]) => g.index === this.id), now = mine && busy(mine) ? mine : all.find(busy) || mine; // follow the controller somebody is using
-    const s = now ? now[1] : { down: new Set(), lx: 0, ly: 0, rx: 0, ry: 0 }, fresh = [...s.down].filter((b) => !this.down.has(b));
-    if (now) { this.id = now[0].index; this.name = now[0].id; }
+    // Add everything together: one controller can show up twice, for instance as itself and as the copy Steam makes of it.
+    const s = { down: new Set(), lx: 0, ly: 0, rx: 0, ry: 0 };
+    for (const g of list) {
+      const p = this.parse(g); p.down.forEach((b) => s.down.add(b)); if (p.down.size || p.lx || p.ly || p.rx || p.ry) this.name = g.id; if (/28de|valve|steam/i.test(g.id)) this.steam = true;
+      if (Math.hypot(p.lx, p.ly) > Math.hypot(s.lx, s.ly)) { s.lx = p.lx; s.ly = p.ly; } if (Math.hypot(p.rx, p.ry) > Math.hypot(s.rx, s.ry)) { s.rx = p.rx; s.ry = p.ry; }
+    }
+    this.list = list; const fresh = [...s.down].filter((b) => !this.down.has(b));
     for (const b of this.eaten) if (!s.down.has(b)) this.eaten.delete(b);
     Object.assign(this, s); this.active = !!fresh.length || Math.hypot(s.lx, s.ly) > 0.3 || Math.hypot(s.rx, s.ry) > 0.3; return fresh;
   }
@@ -19,7 +22,8 @@ export class Pads {
     const down = new Set(), on = (i) => { const b = g.buttons[i]; return !!b && (b.pressed || b.value > 0.3); }, a = g.axes;
     if (g.mapping !== 'standard' && a.length >= 8) { // some Linux browsers pass the controller through as it is
       for (const k in STANDARD) if (on(STANDARD[k])) down.add(+k);
-      if (a[2] > -0.4 && a[2] !== 0) down.add(6); if (a[5] > -0.4 && a[5] !== 0) down.add(7);
+      const r = this.rest.get(g.index) || {}; this.rest.set(g.index, r); // a trigger counts once it has been seen at rest
+      for (const [i, b] of [[2, 6], [5, 7]]) { if (a[i] < -0.9) r[i] = true; if (r[i] && a[i] > -0.4) down.add(b); }
       if (a[7] < -0.5) down.add(12); if (a[7] > 0.5) down.add(13); if (a[6] < -0.5) down.add(14); if (a[6] > 0.5) down.add(15);
       const [lx, ly] = live(a[0], a[1]), [rx, ry] = live(a[3], a[4]); return { down, lx, ly, rx, ry };
     }

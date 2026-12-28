@@ -23,7 +23,7 @@ document.querySelectorAll('[data-pic]').forEach((e) => { e.innerHTML = PIC[e.dat
 // Phones and tablets get on-screen controls. A mouse on the same device switches back to the desktop layout.
 let touch = matchMedia('(pointer: coarse)').matches; const small = touch && Math.min(screen.width, screen.height) < 600;
 const setTouch = (on) => { touch = on; document.documentElement.classList.toggle('touch', on); }; setTouch(touch);
-addEventListener('pointerdown', (e) => { const t = e.pointerType !== 'mouse'; if (gp.on) usePad(false); if (t !== touch) { setTouch(t); if (me) drawCrew(); } }, true);
+addEventListener('pointerdown', (e) => { const t = e.pointerType !== 'mouse'; if (!t && gp.on && deck()) return; if (!t) gp.seen = false; if (gp.on) usePad(false); if (t !== touch) { setTouch(t); if (me) drawCrew(); } }, true);
 
 // ---------------------------------------------------------------- start screen
 const pick = (n) => Math.floor(Math.random() * n);
@@ -190,9 +190,12 @@ const nearest = (p) => { let b = null, bd = 1e9; for (const P of planets) { cons
 
 // ---------------------------------------------------------------- controls
 const keys = new Set(); const mouse = { x: 0, y: 0, over: false, down: false };
-const dialogOpen = () => $('book').open || $('reset').open;
+const dialogOpen = () => $('book').open || $('reset').open || $('test').open, openRoot = () => ['test', 'reset', 'book'].map($).find((d) => d.open) || (playing ? null : $('menu'));
 addEventListener('keydown', (e) => {
-  if (gp.on) usePad(false); if (!playing || dialogOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+  test.key = e.code; const way = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.code], root = openRoot(); // arrow keys move around the menus too
+  if (way && root && root !== $('test')) { const at = root.contains(document.activeElement) && document.activeElement !== root ? document.activeElement : null, to = at ? nextIn(root, at, ...way) : root === $('menu') ? $('go') : root.querySelector('[data-close]'); if (to) { e.preventDefault(); to.focus(); } }
+  if (gp.on && !deck()) usePad(false); if (touch && !gp.on && /^(Key|Arrow|Space|Shift)/.test(e.code)) { setTouch(false); freeTouch(); if (me) { drawCrew(); if (playing) showKeys(me.mode === 'foot' ? 'foot' : 'ship'); } }
+  if (!playing || dialogOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.code; if (/^(Arrow|Space)/.test(k)) e.preventDefault();
   if (e.repeat) return; keys.add(k);
   if (/^(Digit|Numpad)[0-9]$/.test(k)) goTo((+k.slice(-1) + 9) % 10);
@@ -256,20 +259,23 @@ function touchControls() {
   return c;
 }
 // Game controllers. The on-screen hints follow whatever was used last: controller, mouse and keys, or fingers.
-const gp = new Pads(); Object.assign(gp, { on: false, root: null, pick: -1, pickT: 0, nav: 0, moved: 0 });
+const gp = new Pads(); Object.assign(gp, { on: false, root: null, pick: -1, pickT: 0, nav: 0, seen: false });
+// The Steam Deck can send trackpads, sticks and buttons as a mouse and keyboard as well, so there the mouse never steers and keys work alongside the controller.
+const likeDeck = /Linux x86_64/.test(navigator.userAgent) && navigator.maxTouchPoints > 0 && Math.abs(Math.max(screen.width, screen.height) * devicePixelRatio - 1280) < 8 && Math.abs(Math.min(screen.width, screen.height) * devicePixelRatio - 800) < 8, deck = () => likeDeck || gp.steam;
 const key = (i) => gp.labels[i], actKey = () => (gp.on ? key(2) : 'E');
 function usePad(on) {
-  gp.on = on; gp.moved = 0; gp.root = null; choose(-1); if (on) { setTouch(false); freeTouch(); } document.documentElement.classList.toggle('gamepad', on);
+  gp.on = on; if (on) gp.seen = true; gp.root = null; choose(-1); if (on) { setTouch(false); freeTouch(); } document.documentElement.classList.toggle('gamepad', on);
   $('act').firstElementChild.textContent = actKey(); $('dock').dataset.a = key(0); if (me) { drawCrew(); if (playing) showKeys(me.mode === 'foot' ? 'foot' : 'ship'); }
   if (on && playing) navigator.wakeLock?.request('screen').catch(() => {}); // computers don't count controller buttons as being awake
 }
-addEventListener('pointermove', (e) => { if (gp.on && e.pointerType === 'mouse' && (gp.moved += Math.abs(e.movementX) + Math.abs(e.movementY)) > 40) usePad(false); });
+let mousing = 0; addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; test.mouse += Math.abs(e.movementX) + Math.abs(e.movementY); if (gp.on) { document.documentElement.classList.add('mousing'); clearTimeout(mousing); mousing = setTimeout(() => document.documentElement.classList.remove('mousing'), 2000); } }); // show the cursor while it is moving
 const places = () => [...$('dock').children, ...$('crew').querySelectorAll('button')]; // worlds, then friends
 function choose(i) { gp.pick = i; gp.pickT = 7; places().forEach((b, j) => { b.classList.toggle('pick', j === i); if (j === i) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }); }
 function padStep(dt) {
   const fresh = gp.read(), was = gp.on; if (!was) { if (!gp.active) return; usePad(true); }
-  const root = $('reset').open ? $('reset') : $('book').open ? $('book') : playing ? null : $('menu'), hit = (i) => fresh.includes(i) && !gp.eaten.has(i);
+  if (fresh.length) test.press = fresh; $('testBtn').hidden = false; const root = openRoot(), hit = (i) => fresh.includes(i) && !gp.eaten.has(i);
   if (root !== gp.root || !was) { const first = root && (root === $('menu') ? $('go') : root.querySelector('[data-close]')); if (root) { gp.eat(); first.focus(); } else if (gp.root) gp.eat(); gp.root = root; }
+  if (root === $('test')) { if (!gp.held(1)) gp.hold = 0; else if ((gp.hold += dt) > 1) { gp.eat(); root.close(); } return; }
   if (root) { padMenu(root, hit, dt); return; }
   if (gp.pick >= 0 && ((gp.pickT -= dt) < 0 || hit(1))) { choose(-1); if (hit(1)) gp.eat(); }
   const n = places().length, way = hit(15) - hit(14);
@@ -294,13 +300,24 @@ function padControls() {
   const main = gp.held(0, 7), live = !!(gp.lx || gp.ly), ease = (v) => Math.sign(v) * Math.abs(v) ** 1.5, c = { kx: 0, mx: 0, my: 0, stick: live, space: false }; if (dialogOpen()) return { ...c, stick: false };
   if (me.mode === 'foot') { c.space = main; if (live) { c.kx = ease(gp.lx) * 0.85; c.s = gp.ly > 0.65; c.w = !c.s; c.shift = gp.ly < -0.9; } }
   else { c.w = main; c.space = gp.held(5); c.s = gp.held(6); if (live) { c.mx = ease(gp.lx); c.my = ease(gp.ly); } }
+  const k = keyControls(); for (const n of ['w', 's', 'up', 'down', 'space', 'shift']) c[n] ||= k[n]; c.kx = clamp(c.kx + k.kx, -1, 1);
   return c;
 }
+const keyControls = () => ({ kx: (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), up: has('ArrowUp'), down: has('ArrowDown'), w: has('KeyW'), s: has('KeyS'), space: has('Space'), shift: has('ShiftLeft', 'ShiftRight') });
 function controls() {
   if (gp.on) return padControls();
   if (touch) return touchControls();
-  const kx = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), on = mouse.over && !eye.drag && !keys.has('KeyC') && (!looking() || mouse.down || has('KeyW', 'Space')); // the mouse doesn't steer while you look around
-  return { kx, mx: on ? dead(mouse.x) : 0, my: on ? dead(mouse.y) : 0, up: has('ArrowUp'), down: has('ArrowDown'), w: has('KeyW'), s: has('KeyS'), click: mouse.down, space: has('Space'), shift: has('ShiftLeft', 'ShiftRight') };
+  const on = !gp.seen && !deck() && mouse.over && !eye.drag && !keys.has('KeyC') && (!looking() || mouse.down || has('KeyW', 'Space')); // the mouse doesn't steer while you look around, or once a controller is in use
+  return { ...keyControls(), mx: on ? dead(mouse.x) : 0, my: on ? dead(mouse.y) : 0, click: mouse.down };
+}
+// A page that shows what the controller really sends, for when something doesn't respond
+const test = { key: '', mouse: 0, wheel: 0, press: [], html: '' };
+addEventListener('wheel', () => { test.wheel++; }, { passive: true });
+$('testBtn').hidden = !likeDeck; $('testBtn').onclick = () => { Object.assign(test, { key: '', mouse: 0, wheel: 0, press: [] }); $('test').showModal(); };
+function drawTest() {
+  const n = (v) => (v || 0).toFixed(2), names = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right'];
+  const rows = [['Controllers', gp.list.map((g) => `${g.id} (${g.mapping || 'no layout'})`).join(', ') || 'None found'], ['Left stick', `${n(gp.lx)}, ${n(gp.ly)}`], ['Right stick', `${n(gp.rx)}, ${n(gp.ry)}`], ['Last button', test.press.map((i) => names[i]).join(' ') || 'None yet'], ['Last key', test.key || 'None yet'], ['Mouse moved', Math.round(test.mouse)], ['Scrolled', test.wheel], ['Raw sticks', gp.list.map((g) => [...g.axes].map((v) => v.toFixed(1)).join(' ')).join(' | ') || 'None'], ['Steam Deck', deck() ? 'Yes' : 'No']];
+  $('testRows').replaceChildren(...rows.flatMap(([k, v]) => ['dt', 'dd'].map((t, i) => Object.assign(document.createElement(t), { textContent: i ? v : k }))));
 }
 
 // ---------------------------------------------------------------- flying
@@ -635,7 +652,7 @@ function moveEye(dt) {
 }
 let frame = 0, viewW = 0, viewH = 0;
 function step(dt) {
-  padStep(dt); frame++; time.value += dt; sendT -= dt; quietT += dt; const now = (net.now() / 1000) % 100000;
+  padStep(dt); if ($('test').open) drawTest(); frame++; time.value += dt; sendT -= dt; quietT += dt; const now = (net.now() / 1000) % 100000;
   if (playing) {
     if (me.mode === 'ship') fly(dt); else if (me.mode === 'land') landing(dt); else if (me.mode === 'lift') lifting(dt); else walk(dt);
     collect(dt);

@@ -112,7 +112,9 @@ dialog .plain { background: #d3e4e4; } dialog .plain:hover { background: #bfd6d6
 h2:focus-visible { outline: none; }
 
 /* game controllers */
-.gamepad, .gamepad * { cursor: none !important; }
+.gamepad:not(.mousing), .gamepad:not(.mousing) * { cursor: none !important; }
+#testRows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 20px; margin-bottom: 24px; }
+#testRows dt { font-weight: 800; } #testRows dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .gamepad #dock b { display: none; }
 .gamepad #menu :focus, .gamepad dialog :focus:not(h2) { outline: 5px solid var(--mint); outline-offset: 4px; }
 .gamepad dialog :focus:not(h2) { outline-color: #12806a; }
