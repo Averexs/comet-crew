@@ -111,6 +111,15 @@ dialog .plain { background: #d3e4e4; } dialog .plain:hover { background: #bfd6d6
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 h2:focus-visible { outline: none; }
 
+/* game controllers */
+.gamepad, .gamepad * { cursor: none !important; }
+.gamepad #dock b { display: none; }
+.gamepad #menu :focus, .gamepad dialog :focus:not(h2) { outline: 5px solid var(--mint); outline-offset: 4px; }
+.gamepad dialog :focus:not(h2) { outline-color: #12806a; }
+.pick { outline: 4px solid var(--mint); outline-offset: 1px; }
+#dock .pick { background: var(--pearl); color: #0b2733; }
+#dock .pick .left { color: #7a4c00; }
+
 /* phones and tablets */
 #stick, #pads, #worldsBtn { display: none; }
 #hud { --l: max(12px, env(safe-area-inset-left)); --r: max(12px, env(safe-area-inset-right)); --t: max(10px, env(safe-area-inset-top)); --b: max(14px, env(safe-area-inset-bottom)); }

@@ -2,6 +2,7 @@
 const NOTE = (n) => 110 * Math.pow(2, n / 12);
 export class Sound {
   constructor() { this.on = true; this.talk = false; this.key = 0; }
+  get quiet() { return this.on && !!this.ctx && this.ctx.state !== 'running'; }
   start() {
     if (this.ctx) { this.ctx.resume?.(); return; }
     const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
@@ -13,6 +14,7 @@ export class Sound {
     const n = c.createBufferSource(); n.buffer = buf; n.loop = true; this.engF = c.createBiquadFilter(); this.engF.type = 'lowpass'; this.engF.frequency.value = 200; this.eng = c.createGain(); this.eng.gain.value = 0; n.connect(this.engF).connect(this.eng).connect(out); n.start();
     this.wet = c.createGain(); this.wet.gain.value = 0.35; const dl = c.createDelay(1), fb = c.createGain(); dl.delayTime.value = 0.31; fb.gain.value = 0.42; this.wet.connect(dl); dl.connect(fb).connect(dl); dl.connect(out);
     this.next = c.currentTime + 0.3; this.bar = 0; this.timer = setInterval(() => this.music(), 200);
+    for (const n of ['pointerup', 'keydown']) addEventListener(n, () => { if (c.state === 'suspended') c.resume(); }); // a controller button alone may not be enough to turn sound on
     document.addEventListener('visibilitychange', () => (document.hidden ? c.suspend() : c.resume()));
   }
   set(on) { this.on = on; if (this.ctx) this.out.gain.setTargetAtTime(on ? 0.8 : 0, this.ctx.currentTime, 0.05); if (!on) window.speechSynthesis?.cancel(); }

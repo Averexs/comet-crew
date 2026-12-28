@@ -87,6 +87,26 @@ It also works in a subfolder such as `example.com/cosmic/` if the proxy strips t
 
 On a phone or tablet, the left thumb steers with the joystick, the buttons on the right go, go fast and jump, dragging on the right side looks around, and the yellow planet button picks a place to fly to. Add the page to your home screen to play it full screen.
 
+### Game controllers
+
+Xbox, PlayStation, Switch and Steam Deck controls work as soon as you press something. The hints on screen switch to match.
+
+| Control | In the ship | On foot |
+|---|---|---|
+| Left stick | Steer | Walk and turn, all the way forward to run |
+| Right stick | Look around | Look around |
+| A or right trigger | Go | Jump, hold to fly with the jetpack |
+| RB | Go super fast | |
+| Left trigger | Back up | |
+| X | Land, say hi, ring the bell | Say hi, fly, call your ship |
+| Y / B | Wave / fireworks | Wave / fireworks |
+| D-pad left and right, then A | Pick a world or a friend and fly there | Same |
+| D-pad up, View, Menu | Show the buttons, friends book, menu | Same |
+
+In the menus, move with the stick or d-pad, choose with A and go back with B.
+
+On a Steam Deck, open the game in a browser and set its controller layout in Steam to a gamepad one. If Chrome from the Discover app doesn't notice the controls, run this once in Desktop Mode and restart Chrome: `flatpak --user override --filesystem=/run/udev:ro com.google.Chrome`
+
 Click a friend's name at the top right to fly to them.
 
 ## If friends can't see each other

@@ -7,6 +7,7 @@ import { Ship, Astronaut, Lighthouse, CREATURES, Belt, starGeo, bakeSky, makeSta
 import { Net } from './net.js';
 import { Sound } from './audio.js';
 import { PIC } from './icons.js';
+import { Pads, nextIn } from './gamepad.js';
 
 const $ = (id) => document.getElementById(id);
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
@@ -22,7 +23,7 @@ document.querySelectorAll('[data-pic]').forEach((e) => { e.innerHTML = PIC[e.dat
 // Phones and tablets get on-screen controls. A mouse on the same device switches back to the desktop layout.
 let touch = matchMedia('(pointer: coarse)').matches; const small = touch && Math.min(screen.width, screen.height) < 600;
 const setTouch = (on) => { touch = on; document.documentElement.classList.toggle('touch', on); }; setTouch(touch);
-addEventListener('pointerdown', (e) => { const t = e.pointerType !== 'mouse'; if (t !== touch) { setTouch(t); if (me) drawCrew(); } }, true);
+addEventListener('pointerdown', (e) => { const t = e.pointerType !== 'mouse'; if (gp.on) usePad(false); if (t !== touch) { setTouch(t); if (me) drawCrew(); } }, true);
 
 // ---------------------------------------------------------------- start screen
 const pick = (n) => Math.floor(Math.random() * n);
@@ -191,7 +192,7 @@ const nearest = (p) => { let b = null, bd = 1e9; for (const P of planets) { cons
 const keys = new Set(); const mouse = { x: 0, y: 0, over: false, down: false };
 const dialogOpen = () => $('book').open || $('reset').open;
 addEventListener('keydown', (e) => {
-  if (!playing || dialogOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (gp.on) usePad(false); if (!playing || dialogOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.code; if (/^(Arrow|Space)/.test(k)) e.preventDefault();
   if (e.repeat) return; keys.add(k);
   if (/^(Digit|Numpad)[0-9]$/.test(k)) goTo((+k.slice(-1) + 9) % 10);
@@ -254,7 +255,49 @@ function touchControls() {
   else { c.w = pad.main; c.space = pad.fast; if (live) { c.mx = ease(pad.x); c.my = ease(pad.y); } }
   return c;
 }
+// Game controllers. The on-screen hints follow whatever was used last: controller, mouse and keys, or fingers.
+const gp = new Pads(); Object.assign(gp, { on: false, root: null, pick: -1, pickT: 0, nav: 0, moved: 0 });
+const key = (i) => gp.labels[i], actKey = () => (gp.on ? key(2) : 'E');
+function usePad(on) {
+  gp.on = on; gp.moved = 0; gp.root = null; choose(-1); if (on) { setTouch(false); freeTouch(); } document.documentElement.classList.toggle('gamepad', on);
+  $('act').firstElementChild.textContent = actKey(); $('dock').dataset.a = key(0); if (me) { drawCrew(); if (playing) showKeys(me.mode === 'foot' ? 'foot' : 'ship'); }
+  if (on && playing) navigator.wakeLock?.request('screen').catch(() => {}); // computers don't count controller buttons as being awake
+}
+addEventListener('pointermove', (e) => { if (gp.on && e.pointerType === 'mouse' && (gp.moved += Math.abs(e.movementX) + Math.abs(e.movementY)) > 40) usePad(false); });
+const places = () => [...$('dock').children, ...$('crew').querySelectorAll('button')]; // worlds, then friends
+function choose(i) { gp.pick = i; gp.pickT = 7; places().forEach((b, j) => { b.classList.toggle('pick', j === i); if (j === i) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }); }
+function padStep(dt) {
+  const fresh = gp.read(), was = gp.on; if (!was) { if (!gp.active) return; usePad(true); }
+  const root = $('reset').open ? $('reset') : $('book').open ? $('book') : playing ? null : $('menu'), hit = (i) => fresh.includes(i) && !gp.eaten.has(i);
+  if (root !== gp.root || !was) { const first = root && (root === $('menu') ? $('go') : root.querySelector('[data-close]')); if (root) { gp.eat(); first.focus(); } else if (gp.root) gp.eat(); gp.root = root; }
+  if (root) { padMenu(root, hit, dt); return; }
+  if (gp.pick >= 0 && ((gp.pickT -= dt) < 0 || hit(1))) { choose(-1); if (hit(1)) gp.eat(); }
+  const n = places().length, way = hit(15) - hit(14);
+  if (way) { const at = PLACES.findIndex((p) => p.planet === me.planet); choose(gp.pick < 0 ? (at < 0 ? (way > 0 ? 0 : n - 1) : (at + way + n) % n) : (gp.pick + way + n) % n); sound.click(); }
+  if (hit(0) && gp.pick >= 0) { const b = places()[gp.pick]; choose(-1); gp.eat(); b?.click(); }
+  if (hit(1)) emote('fire'); if (hit(2)) act(); if (hit(3)) emote('wave'); if (hit(8)) openBook(); if (hit(9)) showMenu(true);
+  if (hit(12) || hit(13)) { keysPinned = $('keys').classList.contains('off'); keysT = 0; }
+  if (gp.rx || gp.ry) { eye.up = 0; eye.yaw = clamp(eye.yaw - gp.rx * Math.abs(gp.rx) * 2.8 * dt, -Math.PI, Math.PI); eye.pitch = clamp(eye.pitch - gp.ry * Math.abs(gp.ry) * 2 * dt, -1.15, 1.45); }
+  if (hit(11)) eye.wasUp = true; // press the right stick to look straight ahead again
+}
+function padMenu(root, hit, dt) {
+  const dx = gp.held(15) || gp.lx > 0.6 ? 1 : gp.held(14) || gp.lx < -0.6 ? -1 : 0, dy = dx ? 0 : gp.held(13) || gp.ly > 0.6 ? 1 : gp.held(12) || gp.ly < -0.6 ? -1 : 0, at = root.contains(document.activeElement) && document.activeElement !== root ? document.activeElement : null;
+  if (gp.ry) root.scrollTop += gp.ry * 900 * dt;
+  if (!dx && !dy) gp.nav = 0; else if (gp.nav <= 0 || (gp.nav -= dt) <= 0) {
+    const go = at && nextIn(root, at, dx, dy); gp.nav = gp.nav < 0 ? 0.16 : 0.4; if (go) { go.focus(); go.scrollIntoView({ block: 'nearest' }); } else if (dy) root.scrollTop += dy * 90;
+  }
+  if (hit(0)) { gp.eat(); at?.click(); }
+  else if (root === $('menu')) { if (hit(9) || (hit(1) && joined)) $('go').click(); }
+  else if (hit(1) || hit(8) || hit(9)) root.close();
+}
+function padControls() {
+  const main = gp.held(0, 7), live = !!(gp.lx || gp.ly), ease = (v) => Math.sign(v) * Math.abs(v) ** 1.5, c = { kx: 0, mx: 0, my: 0, stick: live, space: false }; if (dialogOpen()) return { ...c, stick: false };
+  if (me.mode === 'foot') { c.space = main; if (live) { c.kx = ease(gp.lx) * 0.85; c.s = gp.ly > 0.65; c.w = !c.s; c.shift = gp.ly < -0.9; } }
+  else { c.w = main; c.space = gp.held(5); c.s = gp.held(6); if (live) { c.mx = ease(gp.lx); c.my = ease(gp.ly); } }
+  return c;
+}
 function controls() {
+  if (gp.on) return padControls();
   if (touch) return touchControls();
   const kx = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), on = mouse.over && !eye.drag && !keys.has('KeyC') && (!looking() || mouse.down || has('KeyW', 'Space')); // the mouse doesn't steer while you look around
   return { kx, mx: on ? dead(mouse.x) : 0, my: on ? dead(mouse.y) : 0, up: has('ArrowUp'), down: has('ArrowDown'), w: has('KeyW'), s: has('KeyS'), click: mouse.down, space: has('Space'), shift: has('ShiftLeft', 'ShiftRight') };
@@ -431,7 +474,7 @@ function goToPlayer(id) {
   if (me.mode === 'foot') { me.call &&= null; if (o.mode === 1 && o.planet === me.P.index) { toast(null, `${n} is on this world too. Follow their arrow!`); return; } lift(() => goToPlayer(id)); return; }
   if (me.mode !== 'ship') return; me.auto = { kind: 'player', id, to: V() }; sound.whoosh(); toast(null, `Flying to ${n}`);
 }
-const sayNear = (n) => { if (n !== 'the lighthouse') sound.say(touch ? `Tap the button to land on ${n}` : `Press E to land on ${n}`); };
+const sayNear = (n) => { if (n !== 'the lighthouse') sound.say(touch ? `Tap the button to land on ${n}` : `Press ${actKey()} to land on ${n}`); };
 
 // ---------------------------------------------------------------- finding crystals
 const total = () => got.size;
@@ -499,7 +542,7 @@ function buildDock() {
   $('dock').replaceChildren(...PLACES.map((D, i) => { const b = document.createElement('button'), n = document.createElement('b'), l = document.createElement('span'); n.textContent = (i + 1) % 10; l.className = 'left'; b.append(n, D.station ? stationPic : thumbs[D.planet], D.short || D.name, l); b.onclick = () => { goTo(i); b.blur(); }; return b; }));
 }
 function openBook() {
-  $('bookNote').textContent = pals.size === FRIENDS.length ? 'You met everyone. What a friendly crew!' : `You have met ${pals.size} of ${FRIENDS.length}. ${touch ? 'Walk up to an animal and tap Say hi.' : 'Walk up to an animal and press E to say hi.'}`;
+  $('bookNote').textContent = pals.size === FRIENDS.length ? 'You met everyone. What a friendly crew!' : `You have met ${pals.size} of ${FRIENDS.length}. ${touch ? 'Walk up to an animal and tap Say hi.' : `Walk up to an animal and press ${actKey()} to say hi.`}`;
   $('pals').replaceChildren(...FRIENDS.map((f, i) => { const g = document.createElement('figure'), s = document.createElement('strong'), met = pals.has(i); g.className = met ? '' : 'unmet'; s.textContent = met ? f.name : 'Not met yet'; g.append(met ? palPics[i] : Object.assign(document.createElement('div'), { className: 'who', textContent: '?' }), s, met ? f.fact : `Lives on ${PLANETS[f.planet].name}`); return g; })); keys.clear(); $('book').showModal();
 }
 $('bookBtn').onclick = openBook; $('menuBtn').onclick = () => showMenu(true);
@@ -507,8 +550,9 @@ document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.c
 const drawSound = () => $('soundBtn').classList.toggle('mute', !sound.on); $('soundBtn').onclick = (e) => { sound.set(!sound.on); store.set('sound', sound.on); drawSound(); e.currentTarget.blur(); }; drawSound();
 let keysT = 0, keysPinned = false, keysMode = ''; const keysSeen = {};
 function showKeys(mode) {
-  keysMode = mode; const L = mode === 'foot' ? [['W', 'Walk (or hold the mouse button)'], ['A D', 'Turn'], ['Space', 'Jump, hold to fly'], ['Shift', 'Run'], ['Right drag', 'Look around (or hold C)'], ['Q', 'Wave'], ['F', 'Fireworks']] : [['Mouse', 'Steer'], ['W', 'Go (or hold the mouse button)'], ['Space', 'Go super fast'], ['S', 'Back up'], ['Right drag', 'Look around (or hold C)'], ['0 – 9', 'Fly to a place'], ['F', 'Fireworks']];
-  $('keys').innerHTML = L.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('') + '<p>H shows or hides this</p>'; if (!keysSeen[mode]) { keysSeen[mode] = 1; keysT = 26; }
+  keysMode = mode; const P = gp.on, A = P && key(0), kb = mode === 'foot' ? [['W', 'Walk (or hold the mouse button)'], ['A D', 'Turn'], ['Space', 'Jump, hold to fly'], ['Shift', 'Run'], ['Right drag', 'Look around (or hold C)'], ['Q', 'Wave'], ['F', 'Fireworks']] : [['Mouse', 'Steer'], ['W', 'Go (or hold the mouse button)'], ['Space', 'Go super fast'], ['S', 'Back up'], ['Right drag', 'Look around (or hold C)'], ['0 – 9', 'Fly to a place'], ['F', 'Fireworks']];
+  const L = !P ? kb : mode === 'foot' ? [['Left stick', 'Walk and turn'], [A, 'Jump, hold to fly'], ['Right stick', 'Look around'], [key(2), 'The big white button'], [key(3), 'Wave'], [key(1), 'Fireworks'], ['◀ ▶', `Pick a place, then ${A}`]] : [['Left stick', 'Steer'], [`${A} or RT`, 'Go'], ['RB', 'Go super fast'], ['LT', 'Back up'], ['Right stick', 'Look around'], [key(2), 'The big white button'], ['◀ ▶', `Pick a place, then ${A}`], [key(1), 'Fireworks']], seen = mode + P;
+  $('keys').innerHTML = L.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('') + `<p>${P ? '▲' : 'H'} shows or hides this</p>`; if (!keysSeen[seen]) { keysSeen[seen] = 1; keysT = 26; }
 }
 function drawCrew() {
   const l = [...others.values()].map((o) => { const b = document.createElement('button'); b.style.setProperty('--c', COLORS[o.info.c]); b.innerHTML = '<i></i>'; b.append(nameOf(o.info)); b.title = 'Fly to ' + nameOf(o.info); b.onclick = () => { goToPlayer(o.info.id); b.blur(); }; return b; });
@@ -585,13 +629,13 @@ function moveCamera(dt) {
   cam.quaternion.copy(q2).multiply(q1.setFromAxisAngle(X, view.tilt + eye.pitch)); view.fov = lerp(view.fov, foot ? 60 : 58 + (calm ? 0 : fast * 17), k); const want = fit(view.fov); if (Math.abs(cam.fov - want) > 0.01) { cam.fov = want; cam.updateProjectionMatrix(); }
 }
 function moveEye(dt) {
-  const c = controls(), held = eye.drag || keys.has('KeyC'), off = c.w || c.s || c.click || c.stick || (me.mode === 'ship' ? c.space || me.auto : c.up || c.down);
+  const c = controls(), held = eye.drag || keys.has('KeyC') || (gp.on && !!(gp.rx || gp.ry)), off = c.w || c.s || c.click || c.stick || (me.mode === 'ship' ? c.space || me.auto : c.up || c.down);
   if (eye.up > 0) { eye.up -= dt; if (off || held) eye.up = 0; else { eye.pitch = lerp(eye.pitch, eye.up > 0.05 ? 1.08 : 0, 1 - Math.exp(-dt * 5)); eye.wasUp = true; return; } }
   if ((off && !held) || eye.wasUp || me.mode === 'land' || me.mode === 'lift') { const k = Math.exp(-dt * 3.5); eye.yaw *= k; eye.pitch *= k; if (held || !looking()) eye.wasUp = false; }
 }
 let frame = 0, viewW = 0, viewH = 0;
 function step(dt) {
-  frame++; time.value += dt; sendT -= dt; quietT += dt; const now = (net.now() / 1000) % 100000;
+  padStep(dt); frame++; time.value += dt; sendT -= dt; quietT += dt; const now = (net.now() / 1000) % 100000;
   if (playing) {
     if (me.mode === 'ship') fly(dt); else if (me.mode === 'land') landing(dt); else if (me.mode === 'lift') lifting(dt); else walk(dt);
     collect(dt);
@@ -634,8 +678,8 @@ function goFull() {
   if (/Android/.test(navigator.userAgent)) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
   navigator.wakeLock?.request('screen').catch(() => {});
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) freeTouch(); else if (playing && small) navigator.wakeLock?.request('screen').catch(() => {}); });
-let joined = '';
+document.addEventListener('visibilitychange', () => { if (document.hidden) freeTouch(); else if (playing && (small || gp.on)) navigator.wakeLock?.request('screen').catch(() => {}); });
+let joined = '', welcomed = false;
 $('start').onsubmit = (e) => {
   e.preventDefault(); if (!ready) return; keep(); sound.start(); if (small) goFull(); document.activeElement?.blur?.();
   const sig = code + JSON.stringify(you);
@@ -645,7 +689,8 @@ $('start').onsubmit = (e) => {
     net.join(() => ({ crew: code, ...you, epoch, crystals: [...got], friends: [...pals] }));
   }
   setLevel(); showMenu(false); view.mode = me.mode === 'foot'; drawScore(); drawCrew(); drawMarks();
-  if (!keysSeen.ship) { showKeys('ship'); setTimeout(() => net.fails < 2 && toast('rocket', 'Hello, explorer!', touch ? 'Tap the yellow planet button to pick a world to fly to.' : 'Pick a world at the bottom of the screen to fly there.', 7), 900); }
+  if (!welcomed) { welcomed = true; showKeys('ship'); setTimeout(() => net.fails < 2 && toast('rocket', 'Hello, explorer!', touch ? 'Tap the yellow planet button to pick a world to fly to.' : gp.on ? `Press ◀ or ▶ to pick a world, then ${key(0)} to fly there.` : 'Pick a world at the bottom of the screen to fly there.', 7), 900);
+    if (gp.on) setTimeout(() => sound.quiet && toast('sound', 'Tap the screen once', 'Then the game can play sounds.', 7), 10500); }
 };
 $('again').onclick = () => $('reset').showModal();
 $('resetYes').onclick = () => { $('reset').close(); if (net.online) net.send({ t: 'new' }); else { got.clear(); pals.clear(); setLevel(); saved(); } $('again').hidden = true; };
@@ -660,4 +705,4 @@ $('resetYes').onclick = () => { $('reset').close(); if (net.online) net.send({ t
   if (!still) { last = performance.now(); requestAnimationFrame(loop); }
 })().catch((e) => { console.error(e); $('go').textContent = 'Something went wrong. Reload the page to try again'; });
 
-window.comet = { step, eye, pad, render: () => composer.render(), goTo, act, land, get me() { return me; }, get planets() { return planets; }, got, pals, others, net, herd, crystals, cam, renderer, keys, mouse, PLACES, get action() { return action; }, get level() { return level; } };
+window.comet = { step, eye, pad, gp, render: () => composer.render(), goTo, act, land, get me() { return me; }, get planets() { return planets; }, got, pals, others, net, herd, crystals, cam, renderer, keys, mouse, PLACES, get action() { return action; }, get level() { return level; } };
