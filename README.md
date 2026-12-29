@@ -128,7 +128,7 @@ If the log says "Could not save crews", the game can't write to its data folder.
 
 ## How it's built
 
-- `public/` is the whole game: plain JavaScript modules and [three.js](https://threejs.org), with no build step. Planets, plants, animals, ships, music and sound effects are all made by code, so there are no audio files. The four ships are the exception: they come from the [Ultimate Space Kit](https://quaternius.com/packs/ultimatespacekit.html) by Quaternius (CC0, public domain), packed into `ship-data.js`. Thank you, Quaternius!
+- `public/` is the whole game: plain JavaScript modules and [three.js](https://threejs.org), with no build step. Planets, plants, animals, ships, music and sound effects are all made by code, so there are no audio files. The ships and the astronaut are the exception. The four ships come from the [Ultimate Space Kit](https://quaternius.com/packs/ultimatespacekit.html) by Quaternius (CC0, public domain), packed into `ship-data.js`. Thank you, Quaternius! The astronaut, with its bones and moves, was modeled by Averexs and is packed into `astronaut-data.js`.
 - `public/js/world.js` is the map: worlds, animals, names and colors. The server uses it too.
 - `public/js/planets.js` shapes the worlds and holds the ground, water and sky shaders. `materials.js` and `models.js` hold the rest of the shaders and models.
 - `server/index.js` serves the files, passes messages between players and saves progress.

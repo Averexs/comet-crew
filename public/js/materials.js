@@ -30,7 +30,7 @@ export function patch(mat, { uniforms = {}, vHead = '', vBody = '', fHead = '', 
 
 // One material for every solid thing: trees, ships, astronauts, creatures.
 // Colors, glow and wind sway are stored per vertex.
-export const solid = patch(new T.MeshLambertMaterial({ vertexColors: true }), {
+const look = {
   key: 'solid',
   vHead: 'attribute float glow; attribute float sway; varying float vGlow;',
   vBody: `vGlow = glow;
@@ -43,9 +43,18 @@ export const solid = patch(new T.MeshLambertMaterial({ vertexColors: true }), {
   fEmit: 'totalEmissiveRadiance += diffuseColor.rgb * vGlow;',
   fEnd: `float rimS = pow(1. - abs(dot(normalize(normal), normalize(vViewPosition))), 3.);
   outgoingLight += diffuseColor.rgb * rimS * .35 + vec3(.25,.45,.55) * rimS * .08;`,
-});
+};
+export const solid = patch(new T.MeshLambertMaterial({ vertexColors: true }), look);
+export const bendy = patch(new T.MeshLambertMaterial({ vertexColors: true }), look); // the same, for the astronaut: it bends with its bones
 
-export const glass = new T.MeshPhongMaterial({ color: '#16384a', specular: '#ffffff', shininess: 90, emissive: '#0d2a38' });
+// The astronaut's visor: dark blue glass, lighter toward the top, with a curved shine
+export const visorMat = patch(new T.MeshPhongMaterial({ color: '#ffffff', specular: '#cfefff', shininess: 110 }), {
+  key: 'visor', vHead: 'varying vec3 vP;', vBody: 'vP = position;', fHead: 'varying vec3 vP;',
+  fColor: `vec2 q = vP.xy - vec2(0., 1.37); float up = clamp((vP.y - 1.18) / .5, 0., 1.);
+  diffuseColor.rgb = mix(vec3(.004,.02,.045), vec3(.012,.15,.26), up * sqrt(up));
+  float an = clamp(atan(q.y, -q.x), .5, .98), shine = smoothstep(.036, .026, distance(q, vec2(-cos(an), sin(an)) * .24)); shine = max(shine, smoothstep(.026, .017, distance(q, vec2(-.232, .035))));`,
+  fEmit: 'totalEmissiveRadiance += diffuseColor.rgb * .45 + vec3(.55,.85,.95) * shine * .75;',
+});
 
 const v4 = 'varying vec3 vW; varying vec3 vN; varying vec3 vL;';
 export const WORLD_VERT = `${v4}

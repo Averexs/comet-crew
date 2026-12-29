@@ -158,7 +158,7 @@ function moveCreatures(dt, T0) {
 class Player {
   constructor(info) { this.info = info; this.build(); this.buf = []; this.trailT = 0; this.power = 0; this.stepT = 0; }
   build() { this.shipM = new Ship(COLORS[this.info.c], this.info.h); this.man = new Astronaut(COLORS[this.info.c]); scene.add(this.shipM.root, this.man.root); }
-  remove() { scene.remove(this.shipM.root, this.man.root); this.mark?.remove(); }
+  remove() { scene.remove(this.shipM.root, this.man.root); this.man.skeleton.dispose(); this.mark?.remove(); }
   recolor() { const a = this.shipM.root, b = this.man.root; this.remove(); this.mark = null; this.build(); for (const [n, o] of [[this.shipM.root, a], [this.man.root, b]]) { n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.visible = o.visible; } }
   trail(dt) { // sparkles behind the ship, fancier as the crew finds more crystals
     this.shipM.power(this.power, level >= 2);

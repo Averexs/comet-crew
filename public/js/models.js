@@ -1,8 +1,9 @@
 import * as T from '../vendor/three.js';
-import { solid, glass, flameMat, paint, merge, ball, rod, time, WORLD_VERT, GLSL_NOISE } from './materials.js';
+import { solid, bendy, visorMat, flameMat, paint, merge, ball, rod, time, WORLD_VERT, GLSL_NOISE } from './materials.js';
 import { STATION, BELT, BELT_N, SUN_R } from './world.js';
 import { rng } from './noise.js';
 import SHIP_DATA from './ship-data.js';
+import KID from './astronaut-data.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z);
 const mesh = (list, o = {}) => { const m = new T.Mesh(Array.isArray(list) ? merge(list) : list, solid); m.castShadow = o.cast !== false; m.receiveShadow = !!o.recv; return m; };
@@ -43,58 +44,50 @@ export class Ship { // nose toward -Z, landing gear touches the ground at y = -2
   gear(out, dt) { if (!this.legs) return; this.down += ((out ? 1 : 0) - this.down) * Math.min(1, dt * 5); const k = Math.max(0.01, this.down); this.legs.scale.set(1, k, 1); this.legs.position.y = -0.4 * (1 - k); this.legs.visible = this.down > 0.03; } // legs fold away in flight
 }
 
-// ---- astronaut, about 2.5 units tall, feet at the origin, facing -Z. Every joint is a group, so knees and elbows bend ----
-const pad = (w, h, d, r, color, o = {}) => { // a box with soft corners, centered at x, y, z
-  const s = new T.Shape(), a = w / 2 - r, b = h / 2 - r; s.absarc(a, b, r, 0, Math.PI / 2); s.absarc(-a, b, r, Math.PI / 2, Math.PI); s.absarc(-a, -b, r, Math.PI, Math.PI * 1.5); s.absarc(a, -b, r, Math.PI * 1.5, Math.PI * 2);
-  const v = Math.min(0.045, d / 3), g = new T.ExtrudeGeometry(s, { depth: d - v * 2, bevelEnabled: true, bevelSize: v, bevelThickness: v, bevelSegments: 2, curveSegments: 3 }); g.translate(0, 0, -d / 2 + v); if (o.tilt) g.rotateX(o.tilt); return paint(g.translate(o.x || 0, o.y || 0, o.z || 0), color, o.glow);
-};
-const hose = (r, color, ...pts) => paint(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map((p) => V(...p))), 12, r, 6), color);
-const ringY = (R, r, y, color, o = {}) => paint(new T.TorusGeometry(R, r, 7, 22).rotateX(Math.PI / 2).scale(1, o.tall || 1, o.deep || 1).translate(o.x || 0, y, o.z || 0), color);
-const puff = (r, len, x, y, z, color) => paint(new T.CapsuleGeometry(r, len, 4, 13).translate(x, y, z), color);
+// ---- astronaut, about 2.6 units tall, feet at the origin, facing -Z. The model, its bones and its standing, walking and waving moves were made by Averexs ----
+const SUIT = { ink: '#1c3448', gold: GOLD, pearl: PEARL, coral: '#ff6b57', mint: '#6fe0b5', sky: '#45b7f0', panel: '#dcded3', slot: '#9aa8ab' }, KID_SIZE = 1.456, X = V(1, 0, 0), Z = V(0, 0, 1), qa = new T.Quaternion(), qb = new T.Quaternion();
+const kid = { suits: new Map() };
+function kidParts() {
+  if (kid.base) return kid; const g = kid.base = new T.BufferGeometry(), at = (geo, name, arr, n, norm) => geo.setAttribute(name, new T.BufferAttribute(arr, n, norm)), pts = (d) => Float32Array.from(unpack(d, Int16Array), (v) => (v / 32767) * KID.scale), nor = (d) => Float32Array.from(unpack(d, Int8Array), (v) => v / 127);
+  at(g, 'position', pts(KID.pos), 3); at(g, 'normal', nor(KID.nor), 3); at(g, 'skinIndex', unpack(KID.joint, Uint8Array), 4); at(g, 'skinWeight', unpack(KID.weight, Uint8Array), 4, true); g.setIndex(new T.BufferAttribute(unpack(KID.idx, Uint16Array), 1));
+  kid.ink = unpack(KID.ci, Uint8Array); const n = kid.ink.length, glow = KID.paint.map((p) => +(p.split('*')[1] || 0)); at(g, 'glow', Float32Array.from(kid.ink, (p) => glow[p]), 1); at(g, 'sway', new Float32Array(n), 1);
+  const v = kid.visor = new T.BufferGeometry(); at(v, 'position', pts(KID.visor.pos), 3); at(v, 'normal', nor(KID.visor.nor), 3); v.setIndex(new T.BufferAttribute(unpack(KID.visor.idx, Uint16Array), 1));
+  kid.clips = Object.fromEntries(Object.entries(KID.clips).map(([name, c]) => {
+    const all = Float32Array.from(unpack(c.q, Int16Array), (x) => x / 32767), B = KID.bones.length, times = Array.from({ length: c.n }, (_, i) => (c.d * i) / (c.n - 1)), tracks = [new T.VectorKeyframeTrack('hips.position', times, c.h)];
+    KID.bones.forEach((b, j) => { const v = new Float32Array(c.n * 4); for (let f = 0; f < c.n; f++) v.set(all.subarray((f * B + j) * 4, (f * B + j) * 4 + 4), f * 4); tracks.push(new T.QuaternionKeyframeTrack(b.n + '.quaternion', times, v)); }); return [name, new T.AnimationClip(name, c.d, tracks)];
+  }));
+  return kid;
+}
+function kidSuit(color) { // the shape is shared, only the paint differs
+  if (kid.suits.has(color)) return kid.suits.get(color); const { base, ink } = kidParts(), g = new T.BufferGeometry(), paints = KID.paint.map((p) => { p = p.split('*')[0]; return new T.Color(p === 'main' ? color : SUIT[p]); }), col = new Float32Array(ink.length * 3);
+  g.setIndex(base.index); for (const k in base.attributes) g.setAttribute(k, base.attributes[k]); ink.forEach((p, i) => paints[p].toArray(col, i * 3)); g.setAttribute('color', new T.BufferAttribute(col, 3)); kid.suits.set(color, g); return g;
+}
 export class Astronaut {
   constructor(color) {
-    const NAVY = '#2b4a5c', TRIM = color === PEARL ? GOLD : PEARL, g = this.root = new T.Group(), join = (parent, x, y, z, parts) => { const j = new T.Group(); j.position.set(x, y, z); if (parts) j.add(mesh(parts)); parent.add(j); return j; };
-    const body = this.body = join(g, 0, 0.74, 0, [ball(0.36, 0, 0.03, 0, color, { s: [1.02, 0.72, 0.88], seg: 22 })]); // hips
-    const prof = [[0.3, 0], [0.385, 0.06], [0.425, 0.2], [0.44, 0.36], [0.41, 0.52], [0.33, 0.65], [0.22, 0.72]].map(([x, y]) => new T.Vector2(x, y));
-    const chest = this.chest = join(body, 0, 0.06, 0, [
-      paint(new T.LatheGeometry(new T.SplineCurve(prof).getPoints(18), 28).scale(1, 1, 0.86), color),
-      ringY(0.385, 0.062, 0.07, NAVY, { deep: 0.87, tall: 1.25 }), pad(0.17, 0.14, 0.07, 0.035, GOLD, { y: 0.07, z: -0.375 }), // belt and buckle
-      pad(0.5, 0.34, 0.12, 0.07, NAVY, { y: 0.41, z: -0.385, tilt: 0.05 }), pad(0.42, 0.26, 0.08, 0.05, PEARL, { y: 0.41, z: -0.425, tilt: 0.05 }), // chest panel
-      paint(starGeo(0.085, 0.042, 0.03, 0.015).translate(-0.09, 0.43, -0.475), GOLD, 0.35), ...[['#ff6b57', 0.47], ['#6fe0b5', 0.395], ['#45b7f0', 0.32]].map(([c, y]) => ball(0.026, 0.055, y, -0.468, c, { glow: 0.9, seg: 8 })), pad(0.07, 0.17, 0.03, 0.015, '#9db4ba', { x: 0.135, y: 0.4, z: -0.468 }),
-      ...[-1, 1].flatMap((s) => [hose(0.052, NAVY, [s * 0.2, 0.5, -0.37], [s * 0.25, 0.66, -0.24], [s * 0.25, 0.71, 0], [s * 0.24, 0.62, 0.3]), hose(0.032, NAVY, [s * 0.18, 0.27, -0.4], [s * 0.3, 0.17, -0.37], [s * 0.445, 0.22, -0.05], [s * 0.3, 0.3, 0.34])]), // straps and air hoses
-      pad(0.62, 0.64, 0.24, 0.1, NAVY, { y: 0.4, z: 0.42 }), pad(0.52, 0.54, 0.2, 0.08, PEARL, { y: 0.4, z: 0.475 }), pad(0.32, 0.13, 0.05, 0.03, color, { y: 0.52, z: 0.58 }), pad(0.32, 0.045, 0.04, 0.015, NAVY, { y: 0.37, z: 0.578 }), pad(0.32, 0.045, 0.04, 0.015, NAVY, { y: 0.28, z: 0.578 }), // backpack
-      ...[-1, 1].flatMap((s) => [puff(0.085, 0.34, s * 0.35, 0.4, 0.46, TRIM), rod(0.05, 0.085, 0.1, s * 0.35, 0.13, 0.46, NAVY)]), rod(0.018, 0.018, 0.44, 0.22, 0.9, 0.48, NAVY, { seg: 6 }), ball(0.065, 0.22, 1.14, 0.48, GOLD, { glow: 1.4, seg: 10 }),
-      ringY(0.33, 0.085, 0.72, NAVY, { deep: 0.95 }), ringY(0.3, 0.05, 0.8, GOLD),
-    ]);
-    const head = this.head = join(chest, 0, 0.76, 0, [
-      ball(0.55, 0, 0.46, 0.02, PEARL, { seg: 30 }), paint(new T.TorusGeometry(0.522, 0.05, 8, 28, 2.1).scale(1, 1, 2).rotateY(-Math.PI / 2).rotateX(0.98).translate(0, 0.46, 0.02), color), // helmet with a stripe over the top
-      paint(new T.TorusGeometry(0.4, 0.075, 12, 36).scale(1.07, 0.88, 1).translate(0, 0.45, -0.33), NAVY),
-      ...[-1, 1].flatMap((s) => [rod(0.19, 0.19, 0.1, s * 0.545, 0.44, 0.03, NAVY, { rot: [0, 0, Math.PI / 2], seg: 20 }), rod(0.12, 0.13, 0.08, s * 0.605, 0.44, 0.03, TRIM, { rot: [0, 0, Math.PI / 2], seg: 18 })]),
-    ]);
-    const visor = new T.Mesh(new T.SphereGeometry(0.43, 26, 18).scale(1, 0.83, 0.72).translate(0, 0.45, -0.3), glass); head.add(visor);
-    this.arms = [-1, 1].map((s) => {
-      const arm = join(chest, s * 0.41, 0.56, 0, [ball(0.185, 0, 0.02, 0, color, { seg: 22 }), puff(0.15, 0.16, s * 0.03, -0.15, 0, color), rod(0.163, 0.163, 0.055, s * 0.035, -0.18, 0, TRIM, { seg: 20 })]);
-      arm.fore = join(arm, s * 0.045, -0.3, 0, [ball(0.132, 0, 0, 0, color, { seg: 14 }), puff(0.142, 0.1, 0, -0.11, 0, color), ringY(0.125, 0.045, -0.22, TRIM), ball(0.165, 0, -0.34, -0.01, NAVY, { s: [0.92, 1.08, 1.05], seg: 14 }), ball(0.07, -s * 0.1, -0.31, -0.11, NAVY, { s: [1, 1.5, 1], seg: 10 })]); return arm;
-    });
-    this.legs = [-1, 1].map((s) => {
-      const leg = join(body, s * 0.195, -0.06, 0, [puff(0.182, 0.12, 0, -0.08, 0, color), rod(0.192, 0.192, 0.05, 0, -0.16, 0, TRIM, { seg: 22 })]);
-      leg.shin = join(leg, 0, -0.27, 0, [ball(0.158, 0, 0, 0, color, { seg: 14 }), pad(0.17, 0.15, 0.06, 0.05, NAVY, { y: -0.01, z: -0.175 }), puff(0.166, 0.06, 0, -0.09, 0, color), ringY(0.15, 0.05, -0.18, NAVY), ball(0.21, 0, -0.27, -0.06, NAVY, { s: [0.95, 0.72, 1.3], seg: 16 }), ball(0.215, 0, -0.355, -0.065, '#9db4ba', { s: [0.98, 0.26, 1.34], seg: 18 })]); return leg;
-    });
-    this.jet = new T.Group(); for (const s of [-1, 1]) { const f = new T.Mesh(new T.ConeGeometry(0.1, 0.95, 10, 4, true).rotateX(Math.PI / 2).translate(0, 0, 0.47), flameMat()); f.rotation.x = Math.PI / 2; f.position.set(s * 0.35, 0.1, 0.46); f.material.uniforms.uPow.value = 1; this.jet.add(f); } chest.add(this.jet);
-    this.phase = 0; this.waveT = 0;
+    const { visor, clips } = kidParts(), m = this.model = new T.Group(), B = this.bones = {}; this.root = new T.Group(); this.root.add(m);
+    const list = KID.bones.map((b) => { const o = B[b.n] = new T.Bone(); o.name = b.n; o.position.fromArray(b.t); o.quaternion.fromArray(b.q); (b.p < 0 ? m : KID.bones[b.p].o).add(o); b.o = o; return o; }); m.updateMatrixWorld(true);
+    const body = new T.SkinnedMesh(kidSuit(color), bendy); m.add(body); body.bind(this.skeleton = new T.Skeleton(list)); body.castShadow = body.receiveShadow = true; body.boundingSphere = new T.Sphere(V(0, 0.95, 0), 1.6);
+    const face = new T.Mesh(visor, visorMat); m.add(face); m.updateMatrixWorld(true); B.head.attach(face);
+    this.jet = new T.Group(); for (const s of [-1, 1]) { const cone = new T.ConeGeometry(0.062, 0.42, 12, 5, true).rotateX(Math.PI / 2).translate(0, 0, 0.21), uv = cone.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i) * 0.75); const f = new T.Mesh(cone, flameMat()); f.rotation.x = Math.PI / 2; f.position.set(s * 0.33, 0.665, -0.29); f.material.uniforms.uPow.value = 1; this.jet.add(f); } m.add(this.jet); m.updateMatrixWorld(true); B.chest.attach(this.jet);
+    m.rotation.y = Math.PI; m.scale.setScalar(KID_SIZE); this.jet.visible = false;
+    this.mix = new T.AnimationMixer(m); this.act = {}; this.w = { idle: 1, walk: 0, wave: 0 }; for (const n in clips) { this.act[n] = this.mix.clipAction(clips[n]).play().setEffectiveWeight(this.w[n]); }
+    this.act.idle.time = Math.random() * 3; this.rest = ['thighL', 'thighR', 'upper_armL', 'upper_armR'].map((n) => { const t = clips.idle.tracks.find((k) => k.name === n + '.quaternion').values; return [B[n], new T.Quaternion(t[0], t[1], t[2], t[3])]; });
+    this.waveT = this.waved = this.air = this.run = 0;
   }
+  // turn a bone about the figure's own left-right (X) or front-back (Z) line, whatever way the bone itself points
+  turn(name, axis, angle) { const b = this.bones[name]; qa.identity(); for (let p = b.parent; p !== this.model; p = p.parent) qa.premultiply(p.quaternion); qb.setFromAxisAngle(axis, angle); b.quaternion.premultiply(qb.multiply(qa).premultiply(qa.conjugate())); }
   animate(dt, speed, air, jet) {
-    const k = Math.min(1, dt * 13), to = (o, x, y, z) => { o.rotation.x += (x - o.rotation.x) * k; o.rotation.y += (y - o.rotation.y) * k; o.rotation.z += (z - o.rotation.z) * k; };
-    this.waveT = Math.max(0, this.waveT - dt); if (speed > 0.3) this.phase += dt * (3.4 + speed * 0.7);
-    const go = Math.min(1, speed / 5), run = Math.min(1, Math.max(0, speed - 7) / 7), s = Math.sin(this.phase), c = Math.cos(this.phase), t = time.value, wave = this.waveT > 0;
-    [-1, 1].forEach((side, i) => {
-      const leg = this.legs[i], arm = this.arms[i], a = s * side, b = c * side; // the two sides swing opposite ways
-      if (air) { to(leg, side > 0 ? 0.75 : 0.1, 0, side * 0.08); to(leg.shin, side > 0 ? -1.05 : -0.5, 0, 0); } else { to(leg, a * (0.55 + run * 0.4) * go, 0, 0); to(leg.shin, -(0.15 + Math.max(0, b) * (0.7 + run * 0.8)) * go, 0, 0); }
-      if (wave && side > 0) { to(arm, 0.1, 0, 2.35); to(arm.fore, 0, 0, 0.3 + Math.sin(t * 11) * 0.5); } else if (air) { to(arm, 0.25, 0, side * 0.95); to(arm.fore, 0.5, 0, 0); } else { to(arm, -a * (0.55 + run * 0.45) * go, 0, side * (0.2 + run * 0.08)); to(arm.fore, 0.18 + (0.25 + run * 1.05) * go, 0, 0); }
-    });
-    to(this.chest, -(0.05 + run * 0.17) * go, s * 0.13 * go, 0); to(this.head, (0.03 + run * 0.1) * go, -s * 0.08 * go, wave ? -0.1 : 0);
-    this.body.position.y = 0.74 + Math.abs(c) * (0.05 + run * 0.06) * go + (go < 0.1 && !air ? Math.sin(t * 2.2) * 0.008 : 0);
-    this.jet.visible = jet;
+    this.waveT = Math.max(0, this.waveT - dt); const { act, w } = this, k = Math.min(1, dt * 11), go = speed > 0.3 && !air, wave = this.waveT > 0 && !(go && speed > 12), want = { idle: go || wave ? 0 : 1, walk: go ? 1 : 0, wave: wave && !go ? 1 : 0 };
+    if (this.waveT > this.waved) act.wave.time = 0.5; this.waved = this.waveT;
+    for (const n in want) { w[n] += (want[n] - w[n]) * k; act[n].setEffectiveWeight(w[n]); } act.walk.timeScale = (3.4 + speed * 0.7) / 6.03; act.wave.timeScale = 1.25; this.mix.update(dt);
+    this.air += ((air ? 1 : 0) - this.air) * k; this.run += ((air ? 0 : Math.min(1, Math.max(0, speed - 7) / 7)) - this.run) * k; const a = this.air, r = this.run, t = time.value, s = Math.sin(t * 5) * 0.07;
+    if (r > 0.01) { // running: longer steps, a lean, and bent elbows
+      for (const [b, q] of this.rest) b.quaternion.copy(qa.copy(q).slerp(b.quaternion, 1 + r * 0.55)); this.bones.hips.position.y += Math.abs(Math.sin((act.walk.time / 1.0417) * Math.PI * 2)) * 0.05 * r;
+      this.turn('spine', X, 0.17 * r); this.turn('head', X, -0.1 * r); this.turn('forearmL', X, -1.05 * r); this.turn('forearmR', X, -1.05 * r);
+    }
+    if (a > 0.01) { this.turn('upper_armL', Z, (0.75 + s) * a); this.turn('upper_armR', Z, -(0.75 + s) * a); this.turn('thighL', X, (-0.75 + s) * a); this.turn('shinL', X, a); this.turn('thighR', X, (0.1 - s) * a); this.turn('shinR', X, 0.55 * a); }
+    if (this.waveT > 0 && !want.wave) { this.turn('upper_armR', Z, -1.5); this.turn('forearmR', Z, -0.3 + Math.sin(t * 11) * 0.4); } // waving on the move
+    this.jet.visible = !!jet;
   }
 }
 
