@@ -47,13 +47,12 @@ const look = {
 export const solid = patch(new T.MeshLambertMaterial({ vertexColors: true }), look);
 export const bendy = patch(new T.MeshLambertMaterial({ vertexColors: true }), look); // the same, for the astronaut: it bends with its bones
 
-// The astronaut's visor: dark blue glass, lighter toward the top, with a curved shine
-export const visorMat = patch(new T.MeshPhongMaterial({ color: '#ffffff', specular: '#cfefff', shininess: 110 }), {
+// The astronaut's visor: smooth dark blue, lighter toward the top, with no glare
+export const visorMat = patch(new T.MeshLambertMaterial({ color: '#ffffff' }), {
   key: 'visor', vHead: 'varying vec3 vP;', vBody: 'vP = position;', fHead: 'varying vec3 vP;',
-  fColor: `vec2 q = vP.xy - vec2(0., 1.37); float up = clamp((vP.y - 1.18) / .5, 0., 1.);
-  diffuseColor.rgb = mix(vec3(.004,.02,.045), vec3(.012,.15,.26), up * sqrt(up));
-  float an = clamp(atan(q.y, -q.x), .5, .98), shine = smoothstep(.036, .026, distance(q, vec2(-cos(an), sin(an)) * .24)); shine = max(shine, smoothstep(.026, .017, distance(q, vec2(-.232, .035))));`,
-  fEmit: 'totalEmissiveRadiance += diffuseColor.rgb * .45 + vec3(.55,.85,.95) * shine * .75;',
+  fColor: `float up = clamp((vP.y - 1.18) / .5, 0., 1.);
+  diffuseColor.rgb = mix(vec3(.004,.02,.045), vec3(.012,.15,.26), up * sqrt(up));`,
+  fEmit: 'totalEmissiveRadiance += diffuseColor.rgb * .45;',
 });
 
 const v4 = 'varying vec3 vW; varying vec3 vN; varying vec3 vL;';
