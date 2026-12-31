@@ -7,6 +7,8 @@ import { createGzip } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { Backups } from './backups.js';
+import { FILE_HEAD, MAX_PER_VISITOR, ownPage, pageHead, visitor } from './guard.js';
 import { CRYSTALS, FRIENDS, NAME_A, NAME_B, COLORS, SHIPS, PICTURES, MAX_CREW } from '../public/js/world.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -36,9 +38,10 @@ class Stream extends EventEmitter {
   close() { this.res.end(); }
   terminate() { this.res.destroy(); }
 }
+const CODE = new RegExp(`^[0-${PICTURES.length - 1}]{4}$`);
 const isInt = (v, n) => Number.isInteger(v) && v >= 0 && v < n;
 
-export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {}) {
+export function startServer({ port = 8080, dataDir = './data', tickMs = 66, choreMs = 2000 } = {}) {
   mkdirSync(dataDir, { recursive: true });
   const file = path.join(dataDir, 'crews.json');
 
@@ -56,6 +59,20 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
       console.error('Could not read saved crews:', e.message);
       fsp.rename(file, file + '.damaged-' + Date.now()).catch(() => {});
     }
+  }
+  const backups = new Backups(dataDir), plain = (c) => ({ crystals: [...c.crystals], friends: [...c.friends] });
+  const backUp = () => backups.daily(Object.fromEntries([...crews].map(([k, c]) => [k, plain(c)])));
+  // server/restore.js leaves a note in the save folder. The crew gets those finds back on top of what it has now.
+  const asked = path.join(dataDir, 'restore.json');
+  async function restore() {
+    let d; try { d = JSON.parse(await fsp.readFile(asked, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') await fsp.rm(asked, { force: true }).catch(() => {}); return; }
+    if (CODE.test(d?.code)) {
+      const old = makeCrew(d); let c = crews.get(d.code); if (!c) crews.set(d.code, c = makeCrew());
+      for (const i of old.crystals) c.crystals.add(i); for (const i of old.friends) c.friends.add(i); await writeNow();
+      for (const p of c.players.values()) p.ws.close(); // they reconnect by themselves and see everything again
+      console.log(`Brought back ${old.crystals.size} stars and ${old.friends.size} friends.`);
+    }
+    await fsp.rm(asked, { force: true }).catch(() => {});
   }
   let saveTimer = null, saving = Promise.resolve(), saveError = null;
   const writeNow = () => {
@@ -90,7 +107,7 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
       return;
     }
     if (p.endsWith('/') || p.endsWith('/index.html')) {
-      res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(req.method === 'HEAD' ? undefined : PAGE); return;
+      res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store', ...pageHead(req) }).end(req.method === 'HEAD' ? undefined : PAGE); return;
     }
     p = p.replace(/^\/v-[0-9a-f]+(?=\/)/, '');
     const full = path.join(PUBLIC, path.normalize(p));
@@ -100,7 +117,7 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
     }
     const ext = path.extname(full);
     const etag = '"' + createHash('sha1').update(st.size + '-' + st.mtimeMs).digest('hex').slice(0, 16) + '"';
-    const head = { 'content-type': TYPES[ext] || 'application/octet-stream', etag, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', vary: 'accept-encoding' };
+    const head = { 'content-type': TYPES[ext] || 'application/octet-stream', etag, 'cache-control': 'no-cache', ...FILE_HEAD, vary: 'accept-encoding' };
     if (req.headers['if-none-match'] === etag) { res.writeHead(304, head).end(); return; }
     const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && /\.(js|css|html|svg)$/.test(ext);
     if (gz) head['content-encoding'] = 'gzip'; else head['content-length'] = st.size;
@@ -112,12 +129,15 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
 
   // ---- players ----
   const streams = new Map(); // key -> Stream
+  const open = new Map(); // visitor -> how many connections
+  const mayConnect = (req) => (!ownPage(req) ? 403 : wss.clients.size + streams.size >= MAX_CONNECTIONS ? 503 : (open.get(visitor(req)) || 0) >= MAX_PER_VISITOR ? 429 : 0);
+  function tally(req, ws) { const v = visitor(req); if (!v) return; open.set(v, (open.get(v) || 0) + 1); ws.on('close', () => { const n = open.get(v) - 1; if (n > 0) open.set(v, n); else open.delete(v); }); }
   function live(req, res) {
     if (req.method === 'GET') {
-      if (wss.clients.size + streams.size >= MAX_CONNECTIONS) { res.writeHead(503).end(); return; }
-      const s = new Stream(res); streams.set(s.key, s); s.on('close', () => streams.delete(s.key)); connect(s); return;
+      const no = mayConnect(req); if (no) { res.writeHead(no).end(); return; }
+      const s = new Stream(res); streams.set(s.key, s); s.on('close', () => streams.delete(s.key)); tally(req, s); connect(s); return;
     }
-    const s = req.method === 'POST' && streams.get(new URL(req.url, 'http://x').searchParams.get('k'));
+    const s = req.method === 'POST' && ownPage(req) && streams.get(new URL(req.url, 'http://x').searchParams.get('k'));
     if (!s) { res.writeHead(req.method === 'POST' ? 410 : 405).end(); req.resume(); return; }
     let body = '';
     req.setEncoding('utf8').on('error', () => {}).on('data', (d) => { body += d; if (body.length > 32768) req.destroy(); }).on('end', () => {
@@ -129,8 +149,9 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   server.on('upgrade', (req, sock, head) => {
     sock.on('error', () => {});
-    if (!/\/ws$/.test(req.url.split('?')[0]) || wss.clients.size + streams.size >= MAX_CONNECTIONS) { sock.destroy(); return; }
-    wss.handleUpgrade(req, sock, head, (ws) => connect(ws));
+    const no = /\/ws$/.test(req.url.split('?')[0]) ? mayConnect(req) : 404;
+    if (no) { sock.end(`HTTP/1.1 ${no} ${http.STATUS_CODES[no]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); return; }
+    wss.handleUpgrade(req, sock, head, (ws) => { tally(req, ws); connect(ws); });
   });
   const send = (ws, m) => { if (ws.readyState === 1 && ws.bufferedAmount < 262144) ws.send(typeof m === 'string' ? m : JSON.stringify(m)); };
   const cast = (crew, m, not) => { const s = JSON.stringify(m); for (const p of crew.players.values()) if (p !== not) send(p.ws, s); };
@@ -150,7 +171,7 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
       if (!m || typeof m !== 'object') return;
       if (--budget[m.t === 's' ? 'move' : 'other'] < 0) { budget[m.t === 's' ? 'move' : 'other'] = 0; return; }
       if (!me) {
-        if (m.t !== 'join' || typeof m.crew !== 'string' || !new RegExp(`^[0-${PICTURES.length - 1}]{4}$`).test(m.crew)) return;
+        if (m.t !== 'join' || typeof m.crew !== 'string' || !CODE.test(m.crew)) return;
         let c = crews.get(m.crew);
         if (!c) crews.set(m.crew, c = makeCrew());
         if (c.players.size >= MAX_CREW) { send(ws, { t: 'full' }); ws.close(); return; }
@@ -177,6 +198,7 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
       } else if (m.t === 'do') {
         if (m.k === 'wave' || m.k === 'fire') cast(crew, { t: 'do', k: m.k, by: me.id }, me);
       } else if (m.t === 'new') {
+        backups.fresh([...crews].find(([, c]) => c === crew)[0], plain(crew));
         crew.crystals.clear(); crew.friends.clear(); crew.epoch++;
         cast(crew, { t: 'fresh', epoch: crew.epoch, by: me.id }); save();
       }
@@ -205,16 +227,18 @@ export function startServer({ port = 8080, dataDir = './data', tickMs = 66 } = {
     for (const [code, c] of crews) if (!c.players.size && (c.seen < old || (!c.crystals.size && !c.friends.size && c.epoch === 1))) crews.delete(code);
   }, 15000);
 
+  const chores = setInterval(() => { backUp(); restore().catch(() => {}); }, choreMs); backUp();
+
   return new Promise((resolve, reject) => {
     server.on('error', reject);
     server.listen(port, () => resolve({
       port: server.address().port,
       async close() {
-        closed = true; clearInterval(tick); clearInterval(beat);
+        closed = true; clearInterval(tick); clearInterval(beat); clearInterval(chores);
         for (const ws of [...wss.clients, ...streams.values()]) ws.terminate();
         server.closeAllConnections?.();
         await new Promise((r) => server.close(r));
-        await writeNow(); clearTimeout(saveTimer);
+        await writeNow(); clearTimeout(saveTimer); await backups.work;
       },
     }));
   });
@@ -226,7 +250,7 @@ function dropRoot(dir) {
   const [uid, gid] = (process.env.RUN_AS || '').split(':').map(Number);
   if (process.getuid?.() === 0 && uid > 0 && gid > 0) {
     mkdirSync(dir, { recursive: true });
-    try { for (const f of ['', ...readdirSync(dir).filter((n) => n.startsWith('crews.json'))]) chownSync(path.join(dir, f), uid, gid); } catch (e) { console.error(`Could not take over ${dir}: ${e.message}`); }
+    try { for (const f of ['', ...readdirSync(dir, { recursive: true }).map(String).filter((n) => /^(crews\.json|backups)/.test(n))]) chownSync(path.join(dir, f), uid, gid); } catch (e) { console.error(`Could not take over ${dir}: ${e.message}`); }
     process.setgroups([gid]); process.setgid(gid); process.setuid(uid);
   }
   try { mkdirSync(dir, { recursive: true }); accessSync(dir, constants.W_OK); } catch { console.error(`WARNING: the game can't write to ${dir}, so progress will be lost when it restarts. Make that folder writable for user ${process.getuid?.() ?? ''}.`); }

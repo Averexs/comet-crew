@@ -6,6 +6,10 @@ import path from 'node:path';
 import WebSocket from 'ws';
 import { CRYSTALS } from '../public/js/world.js';
 import { startServer } from '../server/index.js';
+import { listBackups } from '../server/backups.js';
+import { MAX_PER_VISITOR, visitor } from '../server/guard.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const dir = () => mkdtempSync(path.join(tmpdir(), 'comet-'));
 async function player(port, crew, extra = {}) {
@@ -93,4 +97,44 @@ test('a failed save is reported, kept in memory, and written once it can be', as
   await new Promise((r) => setTimeout(r, 1900)); assert.equal(await health(), false);
   rmdirSync(block); await s.close(); // stopping the server saves too
   assert.deepEqual(JSON.parse(readFileSync(path.join(d, 'crews.json')))['3333'].crystals, [4]);
+});
+
+const dial = (port, headers) => new Promise((r) => { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers }); ws.on('open', () => r(ws)); ws.on('unexpected-response', (q, res) => { r(res.statusCode); ws.terminate(); }); ws.on('error', () => {}); });
+test('one visitor cannot use up all the connections', async () => {
+  const s = await startServer({ port: 0, dataDir: dir() });
+  try {
+    const me = { 'cf-connecting-ip': '203.0.113.7' }, mine = []; for (let i = 0; i < MAX_PER_VISITOR; i++) mine.push(await dial(s.port, me));
+    assert.equal(await dial(s.port, me), 429); assert.equal((await fetch(`http://127.0.0.1:${s.port}/live`, { headers: me })).status, 429);
+    assert.equal(typeof await dial(s.port, { 'cf-connecting-ip': '203.0.113.8' }), 'object'); // others still get in
+    mine[0].close(); await new Promise((r) => setTimeout(r, 100)); assert.equal(typeof await dial(s.port, me), 'object');
+  } finally { await s.close(); }
+  const req = (remoteAddress, headers = {}) => ({ socket: { remoteAddress }, headers });
+  assert.equal(visitor(req('::ffff:172.18.0.1', { 'cf-connecting-ip': '2001:db8:0:1::5' })), visitor(req('127.0.0.1', { 'cf-connecting-ip': '2001:db8::1:aaaa:bbbb:cccc:dddd' })));
+  assert.equal(visitor(req('198.51.100.2', { 'cf-connecting-ip': '1.2.3.4' })), '198.51.100.2'); // made-up header
+  assert.equal(visitor(req('192.168.1.20')), null);
+});
+
+test('other websites cannot connect, and the page tells browsers to be strict', async () => {
+  const s = await startServer({ port: 0, dataDir: dir() }), at = `127.0.0.1:${s.port}`;
+  try {
+    assert.equal(await dial(s.port, { origin: 'https://elsewhere.example' }), 403); assert.equal(await dial(s.port, { origin: 'null' }), 403);
+    assert.equal((await fetch(`http://${at}/live`, { headers: { origin: 'https://elsewhere.example' } })).status, 403);
+    assert.equal(typeof await dial(s.port, { origin: `http://${at}` }), 'object'); assert.equal(typeof await dial(s.port, { origin: 'https://game.example', host: 'game.example' }), 'object');
+    const h = (await fetch(`http://${at}/`)).headers; assert.match(h.get('content-security-policy'), /default-src 'self'.*frame-ancestors 'none'/); assert.equal(h.get('x-frame-options'), 'DENY'); assert.equal(h.get('strict-transport-security'), null);
+    assert.ok((await fetch(`http://${at}/`, { headers: { 'x-forwarded-proto': 'https' } })).headers.get('strict-transport-security'));
+  } finally { await s.close(); }
+});
+
+test('an erased adventure can be brought back', async () => {
+  const d = dir(), s = await startServer({ port: 0, dataDir: d, choreMs: 50 }), run = (...a) => promisify(execFile)(process.execPath, ['server/restore.js', ...a], { env: { ...process.env, DATA_DIR: d } });
+  try {
+    const a = await player(s.port, '0123'); await a.get('hi'); for (const i of [1, 2, 3]) a.send({ t: 'get', i }); a.send({ t: 'pal', i: 4 }); await a.get('pal');
+    a.send({ t: 'new' }); await a.get('fresh'); for (let k = 0; k < 5; k++) { a.send({ t: 'get', i: 9 }); a.send({ t: 'new' }); await a.get('fresh'); } a.send({ t: 'get', i: 6 }); await new Promise((r) => setTimeout(r, 150));
+    assert.equal(listBackups(d).filter((b) => b.why === 'fresh').length, 1); // starting over again and again doesn't crowd it out
+    const list = (await run()).stdout, n = list.match(/(\d+)\. 3 stars, 1 friend .*starting over/)[1], gone = new Promise((r) => a.ws.on('close', r));
+    assert.match((await run(n)).stdout, /Brought back: 3 stars/); await gone;
+    const b = await player(s.port, '0123'), hi = await b.get('hi'); assert.deepEqual(hi.crystals.sort(), [1, 2, 3, 6]); assert.deepEqual(hi.friends, [4]);
+    await assert.rejects(run('99'));
+  } finally { await s.close(); }
+  assert.ok(listBackups(d).some((b) => b.why === 'daily'));
 });

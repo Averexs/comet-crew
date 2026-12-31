@@ -119,6 +119,24 @@ Click a friend's name at the top right to fly to them.
 
 If the log says "Could not save crews", the game can't write to its data folder. Current images fix the folder's owner by themselves when they start. If you set `user:` in your compose file, that user needs to own the folder.
 
+## Keeping it safe
+
+- **Decide who can open it.** The game has no passwords, so anybody with the address can join. To keep it to family and friends, put a login in front, for example Cloudflare Access.
+- **Only publish the port where it's needed.** With Cloudflare Tunnel on the same computer, use `"127.0.0.1:8090:8080"`.
+- One visitor can have up to 24 connections at a time (a home usually counts as one visitor), other websites can't connect to the game, and browsers are told to run only the game's own files.
+
+### Bringing back lost progress
+
+The game makes a copy of everyone's progress once a day when something has changed (the last 14 are kept), and another whenever a crew starts over. They are in the `backups` folder next to `crews.json`. To see them:
+
+```
+docker exec cosmic-crew node server/restore.js
+```
+
+Then add the number of the one you want, for example `docker exec cosmic-crew node server/restore.js 3`. Nobody has to stop playing, and anything found since then is kept.
+
+These copies are on the same disk as the game, so also copy the save folder somewhere else now and then.
+
 ## Settings for the server
 
 | Variable | Default | What it does |

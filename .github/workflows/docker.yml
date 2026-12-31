@@ -34,6 +34,8 @@ jobs:
           grep -q '"crystals":\[5\]' fresh-data/crews.json
           docker stop bind; docker start bind; sleep 2
           curl -fs localhost:8091/health | grep '"saving":true'
+          sleep 3; docker exec bind node server/restore.js | grep "1 star,"
+          docker exec bind node server/restore.js 1 | grep "Brought back"
           docker logs bind; docker stop bind
 
   publish:
